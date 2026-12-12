@@ -129,6 +129,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   final focus = FocusNode();
   final workspaceFocus = FocusNode(debugLabel: "File list");
   Timer? timer;
+  TransferProgress? transferring;
   late final devices =
       widget.usb ?? (Platform.isMacOS ? DeviceHub(Mtp(), const Adb()) : null);
   bool connected = false;
@@ -274,7 +275,9 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
       ),
       const SingleActivator(LogicalKeyboardKey.f5): () => key(b.refresh),
       const SingleActivator(LogicalKeyboardKey.escape): () {
-        if (b.selected.isNotEmpty) {
+        if (b.busy) {
+          transferring?.stop();
+        } else if (b.selected.isNotEmpty) {
           b.clear();
         } else if (focus.hasFocus || searching || b.query.isNotEmpty) {
           back();
@@ -334,10 +337,14 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                     ],
                   ),
                   if (b.busy)
-                    const Positioned.fill(
+                    Positioned.fill(
                       child: ColoredBox(
-                        color: Color(0x44000000),
-                        child: Center(child: CircularProgressIndicator()),
+                        color: const Color(0x44000000),
+                        child: Center(
+                          child: transferring == null
+                              ? const CircularProgressIndicator()
+                              : TransferCard(transferring!),
+                        ),
                       ),
                     ),
                 ],

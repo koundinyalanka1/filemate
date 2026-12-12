@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -7,6 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'archives.dart';
 import 'library.dart';
+
+part 'transfers.dart';
 
 enum Place {
   home('Home'),
@@ -159,9 +162,17 @@ class Browser extends ChangeNotifier {
     if (place == Place.starred) refresh();
   }
 
-  void rewrite(String old, String? path) {
+  void rewrite(String old, String? path) => rewriteBatch({old: path});
+
+  void rewriteBatch(Map<String, String?> moved) {
+    if (stars.isEmpty || moved.isEmpty) return;
     stars = stars.expand((s) {
-      if (s != old && !p.isWithin(old, s)) return [s];
+      var old = s;
+      while (!moved.containsKey(old)) {
+        if (p.dirname(old) == old) return [s];
+        old = p.dirname(old);
+      }
+      final path = moved[old];
       if (path == null) return <String>[];
       return [s == old ? path : p.join(path, p.relative(s, from: old))];
     }).toSet();
@@ -425,11 +436,8 @@ extension DiskJobs on Library {
     String dest,
     bool move, {
     Library? from,
-  }) => runBatch(
-    this,
-    paths,
-    (disk, path) => disk.transfer(path, dest, move: move, from: from),
-  );
+    TransferProgress? progress,
+  }) => _paste(this, from ?? this, paths.toList(), dest, move, progress);
   Future<Batch> removeItems(List<String> paths, bool permanent) => runBatch(
     this,
     paths,

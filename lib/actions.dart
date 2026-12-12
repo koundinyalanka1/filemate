@@ -197,15 +197,28 @@ extension _Actions on _WorkspaceState {
   }
 
   Future<void> paste() async {
-    if (!b.canWrite || b.clip.isEmpty) return;
+    if (b.busy || !b.canWrite || b.clip.isEmpty) return;
     final dest = b.destination;
     final move = b.moving;
+    final progress = TransferProgress(b.clip.length, move);
+    transferring = progress;
     final batch = await perform(
-      () => b.fs.pasteItems(b.clip, dest, move, from: b.clipSource),
+      () => b.fs.pasteItems(
+        b.clip,
+        dest,
+        move,
+        from: b.clipSource,
+        progress: progress,
+      ),
     );
+    transferring = null;
+    progress.dispose();
     if (batch == null || !mounted) return;
-    if (move && b.clipSource?.root == b.root) batch.done.forEach(b.rewrite);
-    b.clip.removeWhere(batch.done.containsKey);
+    if (move && b.clipSource?.root == b.root) b.rewriteBatch(batch.done);
+    if (move || batch.failure != null) {
+      b.clip.removeWhere(batch.done.containsKey);
+    }
+    if (b.clip.isEmpty) b.cancelClip();
     b.clear();
     toast(
       batch.failure ??

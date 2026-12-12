@@ -414,3 +414,75 @@ Color folderColor(String name) {
     ][key.codeUnits.fold<int>(0, (n, i) => n + i) % 5],
   };
 }
+
+class TransferCard extends StatelessWidget {
+  final TransferProgress job;
+  const TransferCard(this.job, {super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: job,
+    builder: (context, _) => Container(
+      margin: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(22),
+      constraints: const BoxConstraints(maxWidth: 410),
+      decoration: BoxDecoration(
+        color: context.page,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                job.move ? LucideIcons.scissors : LucideIcons.copy,
+                color: context.primary,
+                size: 20,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  job.stopping
+                      ? 'Stopping…'
+                      : '${job.move ? "Moving" : "Copying"} ${amount(job.total, "item")}',
+                  style: face(16, weight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(
+            job.name,
+            style: face(13, color: context.muted),
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 12),
+          LinearProgressIndicator(
+            value: job.done == 0 ? null : job.done / job.total,
+            borderRadius: BorderRadius.circular(5),
+            minHeight: 6,
+            color: context.primary,
+            backgroundColor: context.wash,
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${job.done} of ${job.total}${job.bytes > 0 ? " · ${bytes(job.bytes)}" : ""}',
+                  style: face(12, color: context.muted),
+                ),
+              ),
+              TextButton(
+                onPressed: job.stopping ? null : job.stop,
+                child: const Text('Stop'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+}
