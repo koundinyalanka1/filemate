@@ -122,6 +122,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   final scaffold = GlobalKey<ScaffoldState>();
   final search = TextEditingController();
   final focus = FocusNode();
+  final workspaceFocus = FocusNode(debugLabel: "File list");
   Timer? timer;
   bool searching = false;
   bool get wide => MediaQuery.sizeOf(context).width >= 930;
@@ -154,6 +155,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     timer?.cancel();
     search.dispose();
     focus.dispose();
+    workspaceFocus.dispose();
     super.dispose();
   }
 
@@ -164,7 +166,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
 
   void stopSearch() {
     timer?.cancel();
-    focus.unfocus();
+    workspaceFocus.requestFocus();
     search.clear();
     if (searching) setState(() => searching = false);
   }
@@ -237,6 +239,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     return CallbackShortcuts(
       bindings: shortcuts,
       child: Focus(
+        focusNode: workspaceFocus,
         autofocus: true,
         child: PopScope(
           canPop: !b.hasBack && !searching && !b.busy,

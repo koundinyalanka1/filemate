@@ -356,6 +356,7 @@ extension _Views on _WorkspaceState {
               );
             },
             onSubmitted: (text) {
+              workspaceFocus.requestFocus();
               timer?.cancel();
               b.search(text);
             },

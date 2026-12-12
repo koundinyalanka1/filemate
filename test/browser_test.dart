@@ -132,6 +132,31 @@ void main() {
       await tester.pumpWidget(Filemate(model));
       await settle();
       expect(find.text('notes.txt'), findsOneWidget);
+      if (size.width == 1240) {
+        Future<void> command(LogicalKeyboardKey key) async {
+          final modifier = Platform.isMacOS
+              ? LogicalKeyboardKey.metaLeft
+              : LogicalKeyboardKey.controlLeft;
+          await tester.sendKeyDownEvent(modifier);
+          await tester.sendKeyEvent(key);
+          await tester.sendKeyUpEvent(modifier);
+          await settle();
+        }
+
+        await command(LogicalKeyboardKey.keyK);
+        await tester.enterText(find.byType(TextField), 'notes');
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await settle();
+        expect(model.query, 'notes');
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await settle();
+        expect(model.home, true);
+        await command(LogicalKeyboardKey.keyA);
+        expect(model.selected.length, 1);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await settle();
+        expect(model.selected, isEmpty);
+      }
       await tester.tap(
         find.byKey(ValueKey('tile-${model.folders.first.path}')),
       );
