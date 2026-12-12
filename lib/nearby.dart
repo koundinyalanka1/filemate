@@ -37,6 +37,24 @@ class NearbyShare {
   late final DateTime expires;
   bool closed = false;
   final Uri url;
+  String? _code;
+  int _tries = 5;
+  bool paired = false;
+  bool get locked => _tries == 0;
+
+  /// QR-only sessions have no pairing endpoint. Never advertise this code
+  /// or the longer download capability in a DNS record.
+  String beginPairing() {
+    if (closed || locked || paired) {
+      throw const Problem('Start a new share to pair again.');
+    }
+    return _code ??= Random.secure()
+        .nextInt(100000000)
+        .toString()
+        .padLeft(8, '0');
+  }
+
+  void endPairing() => _code = null;
 
   NearbyShare._(
     this.disk,
@@ -85,6 +103,7 @@ class NearbyShare {
   Future<void> close() async {
     if (closed) return;
     closed = true;
+    endPairing();
     _expiry.cancel();
     await _server.close(force: true);
   }
@@ -100,13 +119,46 @@ class NearbyShare {
         "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
       );
     try {
+      if (closed || !DateTime.now().isBefore(expires)) {
+        response.statusCode = 410;
+        return;
+      }
+      if (_code != null &&
+          request.method == 'POST' &&
+          request.uri.path == '/filemate/pair' &&
+          !request.uri.hasQuery) {
+        final code = request.headers['x-filemate-code']?.singleOrNull;
+        if (code != _code) {
+          if (--_tries == 0) endPairing();
+          response.statusCode = locked ? 429 : 403;
+          return;
+        }
+        endPairing();
+        paired = true;
+        response.headers.contentType = ContentType.json;
+        response.write(jsonEncode({'token': _token}));
+        return;
+      }
       final parts = request.uri.pathSegments;
-      if (closed ||
-          !['HEAD', 'GET'].contains(request.method) ||
+      if (!['HEAD', 'GET'].contains(request.method) ||
           parts.length != 2 ||
           parts.first != _token ||
           request.uri.hasQuery) {
         response.statusCode = 404;
+        return;
+      }
+      if (paired && parts.last == 'files') {
+        response.headers.contentType = ContentType.json;
+        response.write(
+          jsonEncode([
+            for (final entry in _files)
+              {
+                'name': p.basename(entry.path),
+                'size': entry.size,
+                'modified': entry.modified.millisecondsSinceEpoch ~/ 1000,
+              },
+          ]),
+        );
         return;
       }
       if (parts.last.isEmpty) {

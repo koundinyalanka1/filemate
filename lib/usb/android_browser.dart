@@ -193,6 +193,7 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
   final searchFocus = FocusNode();
   TransferProgress? task;
   bool get network => hub.server != null;
+  bool get readOnly => network && hub.source(mode) is! PhoneWriter;
   String get localName => !network || Platform.isMacOS ? 'Mac' : 'device';
   Browser? get model => widget.model;
   bool get volumeList => mtp && path.isEmpty;
@@ -205,7 +206,9 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
   }
 
   void remember(bool cut) {
-    if (!ready || busy || selected.isEmpty || volumeList) return;
+    if (!ready || busy || selected.isEmpty || volumeList || cut && readOnly) {
+      return;
+    }
     final clip = PhoneClip(
       hub.source(mode),
       phone!,
@@ -228,7 +231,8 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
         !ready ||
         busy ||
         loading ||
-        !local && volumeList) {
+        local && b.remote?.source != hub.source(mode) ||
+        !local && (volumeList || readOnly)) {
       return;
     }
     final remote = b.remote;
@@ -324,7 +328,8 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
               () => setState(() => selected.addAll(rows.map((e) => e.id))),
             ),
             tool(LucideIcons.copy, 'Copy', () => remember(false)),
-            tool(LucideIcons.scissors, 'Cut', () => remember(true)),
+            if (!readOnly)
+              tool(LucideIcons.scissors, 'Cut', () => remember(true)),
           ] else if (compatible) ...[
             if (incoming != null)
               if (compact)
@@ -338,10 +343,11 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
                   onPressed: () => paste(local: true),
                   child: Text('Paste on $localName'),
                 ),
-            TextButton(
-              onPressed: volumeList ? null : () => paste(),
-              child: const Text('Paste here'),
-            ),
+            if (!readOnly)
+              TextButton(
+                onPressed: volumeList ? null : () => paste(),
+                child: const Text('Paste here'),
+              ),
           ],
         ],
       ),
@@ -359,7 +365,7 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
         if (!busy && !loading && !searchFocus.hasFocus && model != null) ...{
           key(LogicalKeyboardKey.keyC): () => remember(false),
           key(LogicalKeyboardKey.keyX): () => remember(true),
-          key(LogicalKeyboardKey.keyV): () => paste(),
+          key(LogicalKeyboardKey.keyV): () => paste(local: readOnly),
           key(LogicalKeyboardKey.keyA): () {
             if (!volumeList) {
               setState(() => selected.addAll(rows.map((e) => e.id)));
@@ -419,7 +425,9 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
                                   children: [
                                     Text(
                                       network
-                                          ? 'Network files'
+                                          ? (readOnly
+                                                ? 'Shared files'
+                                                : 'Network files')
                                           : 'Android files',
                                       style: face(20, weight: FontWeight.w700),
                                     ),
@@ -556,7 +564,11 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
                         ready &&
                         !loading &&
                         !busy &&
-                        (selected.isNotEmpty || model!.clipCount > 0))
+                        (selected.isNotEmpty ||
+                            (model!.clipCount > 0 &&
+                                (!readOnly ||
+                                    model!.remote?.source ==
+                                        hub.source(mode)))))
                       clipboardBar(rows, compact),
                     Expanded(
                       child: !ready || error != null

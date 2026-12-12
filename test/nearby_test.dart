@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:filemate/library.dart';
 import 'package:filemate/nearby.dart';
+import 'package:filemate/peer.dart';
+import 'package:filemate/usb/devices.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -21,6 +23,98 @@ void main() {
   tearDown(() {
     client.close(force: true);
     root.deleteSync(recursive: true);
+  });
+  test('pairing is opt-in, single-use and limited to selected files', () async {
+    final session = await NearbyShare.start(fs, [
+      path,
+    ], InternetAddress.loopbackIPv4);
+    addTearDown(session.close);
+    final server = session.url.resolve('/');
+    Future<PeerFiles> pair(String code) =>
+        PeerFiles.connect(server, 'Studio', code);
+    await expectLater(pair('12345678'), throwsA(isA<Problem>()));
+    final code = session.beginPairing();
+    expect(code, matches(r'^[0-9]{8}$'));
+    final wrong = code == '00000000' ? '00000001' : '00000000';
+    await expectLater(pair(wrong), throwsA(isA<Problem>()));
+    final peer = await pair(code);
+    expect(session.paired, isTrue);
+    await expectLater(pair(code), throwsA(isA<Problem>()));
+    final list = await peer.list(peer.device, null);
+    expect(list.single.name, 'a & b.txt');
+    expect(peer, isNot(isA<PhoneWriter>()));
+    final saved = await importFromPhone(
+      peer,
+      peer.device,
+      list.single,
+      fs,
+      fs.root,
+    );
+    expect(saved, isNot(path));
+    expect(File(saved).readAsStringSync(), 'selected bytes');
+    File(path).writeAsStringSync('changed');
+    await expectLater(
+      importFromPhone(peer, peer.device, list.single, fs, fs.root),
+      throwsA(isA<Problem>()),
+    );
+    await session.close();
+    await expectLater(peer.list(peer.device, null), throwsA(isA<Problem>()));
+  });
+  test('five incorrect codes close pairing for this session', () async {
+    final session = await NearbyShare.start(fs, [
+      path,
+    ], InternetAddress.loopbackIPv4);
+    addTearDown(session.close);
+    final code = session.beginPairing();
+    final wrong = code == '00000000' ? '00000001' : '00000000';
+    for (var i = 0; i < 5; i++) {
+      final request = await client.postUrl(
+        session.url.resolve('/filemate/pair'),
+      );
+      request.headers.set('X-Filemate-Code', wrong);
+      final response = await request.close();
+      expect(response.statusCode, i == 4 ? 429 : 403);
+      await response.drain();
+    }
+    expect(session.locked, isTrue);
+    expect(session.beginPairing, throwsA(isA<Problem>()));
+    await expectLater(
+      PeerFiles.connect(session.url.resolve('/'), 'Studio', code),
+      throwsA(isA<Problem>()),
+    );
+    expect(session.paired, isFalse);
+  });
+  test('receivers refuse redirects and unsafe filenames', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final base = Uri.parse('http://127.0.0.1:${server.port}/');
+    var redirected = false;
+    var visits = 0;
+    server.listen((request) async {
+      visits++;
+      if (!redirected) {
+        await request.response.redirect(base.resolve('wrong'));
+        return;
+      }
+      request.response.write(
+        jsonEncode(
+          request.method == 'POST'
+              ? {'token': 'a' * 32}
+              : [
+                  {'name': '../outside', 'size': 300, 'modified': 20},
+                ],
+        ),
+      );
+      await request.response.close();
+    });
+    await expectLater(
+      PeerFiles.connect(base, 'Studio', '12345678'),
+      throwsA(isA<Problem>()),
+    );
+    expect(visits, 1);
+    redirected = true;
+    final peer = await PeerFiles.connect(base, 'Studio', '12345678');
+    await expectLater(peer.list(peer.device, null), throwsA(isA<Problem>()));
   });
   test(
     'a QR link serves only its snapshot and rejects arbitrary file requests',

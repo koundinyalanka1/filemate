@@ -183,6 +183,13 @@ extension _Sharing on _WorkspaceState {
                           : 'Choose a nearby Bluetooth device in the system transfer window.',
                     ),
                   choice(
+                    'nearby',
+                    LucideIcons.radio,
+                    accent,
+                    'Nearby devices',
+                    'Appear in Filemate on the same Wi-Fi for up to 10 minutes. Pair with a code. Use trusted networks only, as transfers are unencrypted.',
+                  ),
+                  choice(
                     'link',
                     LucideIcons.qrCode,
                     jade,
@@ -228,6 +235,7 @@ extension _Sharing on _WorkspaceState {
           }
         case 'bluetooth':
           await _sendBluetooth(paths);
+        case 'nearby':
         case 'link':
           final addresses = await localAddresses();
           if (addresses.isEmpty) {
@@ -251,15 +259,17 @@ extension _Sharing on _WorkspaceState {
                 );
           if (selected == null || !mounted) return;
           final session = await NearbyShare.start(b.fs, paths, selected);
+          final presence = option == 'nearby' ? ShareAnnouncement() : null;
           try {
             if (mounted) {
               await showDialog<void>(
                 context: context,
-                builder: (_) => _ShareCode(session, items.length),
+                builder: (_) => _ShareCode(session, items.length, presence),
               );
             }
           } finally {
             await session.close();
+            await presence?.stop();
           }
       }
     }, refresh: false);
@@ -269,7 +279,8 @@ extension _Sharing on _WorkspaceState {
 class _ShareCode extends StatefulWidget {
   final NearbyShare session;
   final int count;
-  const _ShareCode(this.session, this.count);
+  final ShareAnnouncement? presence;
+  const _ShareCode(this.session, this.count, this.presence);
   @override
   State<_ShareCode> createState() => _ShareCodeState();
 }
@@ -281,10 +292,37 @@ class _ShareCodeState extends State<_ShareCode> {
     QrCode.fromData(data: url, errorCorrectLevel: QrErrorCorrectLevel.M),
   );
   bool copied = false;
+  String? code, name;
+  bool failed = false;
+
+  Future<void> advertise(ShareAnnouncement presence) async {
+    code = widget.session.beginPairing();
+    final result = await presence
+        .publish(widget.session.url)
+        .timeout(const Duration(seconds: 12), onTimeout: () => null);
+    if (!mounted) return;
+    if (result == null) {
+      widget.session.endPairing();
+      unawaited(presence.stop());
+    }
+    setState(() {
+      name = result;
+      failed = result == null;
+    });
+  }
+
   @override
   void initState() {
     super.initState();
+    final presence = widget.presence;
+    if (presence != null) unawaited(advertise(presence));
     timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      final session = widget.session;
+      if (code != null &&
+          (session.paired || session.closed || session.locked)) {
+        code = null;
+        unawaited(presence?.stop());
+      }
       if (mounted) setState(() {});
     });
   }
@@ -301,9 +339,14 @@ class _ShareCodeState extends State<_ShareCode> {
         .difference(DateTime.now())
         .inSeconds;
     final running = remaining > 0 && !widget.session.closed;
+    final nearby = widget.presence != null && !failed;
     return AlertDialog(
       title: Text(
-        running ? 'Scan to download' : 'Sharing ended',
+        !running
+            ? 'Sharing ended'
+            : nearby
+            ? 'Nearby devices'
+            : 'Scan to download',
         textAlign: TextAlign.center,
         style: face(21, weight: FontWeight.w700),
       ),
@@ -319,29 +362,96 @@ class _ShareCodeState extends State<_ShareCode> {
                   style: face(13, color: context.muted),
                 ),
                 const SizedBox(height: 16),
-                CustomPaint(
-                  size: const Size.square(222),
-                  painter: _QrPainter(matrix),
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  'Keep this window open. Scan from a device on the same trusted Wi-Fi network.',
-                  style: face(13, color: context.muted),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 10),
-                SelectableText(
-                  url,
-                  style: face(12, color: context.primary),
-                  textAlign: TextAlign.center,
-                ),
+                if (nearby) ...[
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: context.wash,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      widget.session.paired
+                          ? LucideIcons.check
+                          : LucideIcons.radio,
+                      color: context.primary,
+                      size: 30,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  if (widget.session.paired)
+                    Text(
+                      'Connected. Keep this window open until the download finishes.',
+                      style: face(15),
+                      textAlign: TextAlign.center,
+                    )
+                  else if (widget.session.locked)
+                    Text(
+                      'Too many incorrect codes. Stop sharing and try again.',
+                      style: face(15, color: danger),
+                      textAlign: TextAlign.center,
+                    )
+                  else if (name == null)
+                    Text('Starting local discovery…', style: face(14))
+                  else ...[
+                    Text(name!, style: face(17, weight: FontWeight.w700)),
+                    Text(
+                      widget.session.url.host,
+                      style: face(13, color: context.muted),
+                    ),
+                    const SizedBox(height: 12),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '${code!.substring(0, 4)} ${code!.substring(4)}',
+                        style: face(
+                          32,
+                          weight: FontWeight.w700,
+                          color: context.primary,
+                          spacing: 3,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'On the other device, open Network locations → Nearby on Wi-Fi. Choose this sender and enter the code once.',
+                      style: face(14),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ] else ...[
+                  if (failed)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        'Discovery unavailable. Check local network access or use this private link.',
+                        style: face(13, color: context.muted),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  CustomPaint(
+                    size: const Size.square(222),
+                    painter: _QrPainter(matrix),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Keep this window open. Scan from a device on the same trusted Wi-Fi network.',
+                    style: face(13, color: context.muted),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 10),
+                  SelectableText(
+                    url,
+                    style: face(12, color: context.primary),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
               ],
             ],
           ),
         ),
       ),
       actions: [
-        if (running)
+        if (running && !nearby)
           TextButton.icon(
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: url));

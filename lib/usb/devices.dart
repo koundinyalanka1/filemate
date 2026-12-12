@@ -30,7 +30,7 @@ abstract interface class PhoneFiles {
 /// a queue of scans or prevent ADB authorization updates.
 class DeviceHub extends ChangeNotifier {
   DeviceHub(this.mtp, this.adb) : server = null;
-  DeviceHub.network(PhoneWriter files, Device location)
+  DeviceHub.network(PhoneFiles files, Device location)
     : server = location,
       mtp = files,
       adb = files {
