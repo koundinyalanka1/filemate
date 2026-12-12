@@ -1,0 +1,64 @@
+name: Filemate builds
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build.yml'
+      - 'lib/**'
+      - 'test/**'
+      - 'assets/**'
+      - 'android/**'
+      - 'ios/**'
+      - 'linux/**'
+      - 'macos/**'
+      - 'windows/**'
+      - 'pubspec.*'
+permissions:
+  contents: read
+concurrency:
+  group: filemate-build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: linux, runner: ubuntu-24.04, command: 'linux --release'}
+          - {target: windows, runner: windows-2025, command: 'windows --release'}
+          - {target: android, runner: ubuntu-24.04, command: 'apk --debug'}
+          - {target: ios, runner: macos-15, command: 'ios --simulator --debug --no-codesign'}
+          - {target: macos, runner: macos-15, command: 'macos --release'}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: matrix.target == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev ninja-build clang cmake pkg-config
+      - if: matrix.target == 'android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - if: matrix.target == 'linux'
+        run: |
+          flutter analyze
+          flutter test
+      - run: flutter build ${{ matrix.command }} --no-pub
+      - if: matrix.target == 'android'
+        uses: actions/upload-artifact@v4
+        with:
+          name: filemate-android-debug
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
