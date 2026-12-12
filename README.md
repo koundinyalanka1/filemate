@@ -24,6 +24,28 @@ Choose **New → Import files** to bring in files from the system picker, or cre
 
 The screenshots show the Linux release with a sample library at desktop and phone widths. The app reads the files on your device.
 
+## Storage & cleanup
+
+Open **Storage & cleanup** in the sidebar or tap the pie chart on Home on a smaller screen. The top bar shows available and total space on the drive where the library lives, when the operating system reports it. The ring shows the file sizes in the selected library, including recoverable files in Trash. Choose a category to filter by name and review the largest files first.
+
+<p align="center">
+  <img src="docs/storage.png" width="590" alt="Storage breakdown with file counts, sizes, percentages and cleanup shortcuts">
+  <img src="docs/storage-dark.png" width="228" alt="Storage and cleanup on a narrow screen in dark mode">
+</p>
+
+The screenshots use sample files and simulated drive capacity.
+
+| Review | What Filemate shows |
+| --- | --- |
+| Old temp files | Files ending in `.tmp`, `.temp`, `.part`, `.crdownload` or `.download` last modified at least seven days ago. Check for unfinished downloads before moving them. Newer temporary files are protected in the dashboard. |
+| Duplicate files | On request, Filemate computes SHA-256 hashes of same-size files and offers extra copies for review. It keeps the oldest match, using path order to break ties. It compares contents again before moving a copy. Empty and temporary files are excluded. |
+| Large files | Files of 100 MiB or more, excluding temporary files and Trash. |
+| Review Trash | Restore individual items or permanently delete them after confirmation. **Empty trash** affects the entire library’s Trash, including earlier deletions. |
+
+Nothing is selected automatically. Choose the files to remove, review the count and size, then confirm **Move to Trash**. Moving files to Trash keeps them on the drive. To reclaim space, review Trash and permanently delete only what you no longer need.
+
+Storage analysis runs locally in a background worker. It respects **Show hidden files** for active files, skips symbolic links, and reports partial totals if an entry is unavailable or the scan reaches 250,000 entries. Select a smaller folder to inspect it separately. The scan counts logical file lengths, so links to the same data, compression and sparse files can affect how much disk space you recover. Filemate only measures locations it can access. It does not clean system caches or other apps’ private data.
+
 ## Copy, cut and paste
 
 Use the selection toolbar or the keyboard shortcuts below. Filemate’s clipboard travels with you between folders and libraries. Copy stays available for repeated pastes. Use the × to clear it. Cut moves items only when you paste.
@@ -100,7 +122,7 @@ A charging-only cable or USB mode may leave the phone invisible to macOS. If sto
 | Linux and Windows | Starts in the current user’s home folder. **Open folder** selects another folder or drive. |
 | macOS | Starts in the sandboxed Documents directory. **Open folder** grants access to a selected directory for the session. |
 
-**Recent** shows modification times. Home counts, file sizes and category totals reflect the current scan. Recursive scans start at 5,000 entries and skip symbolic links. Enable **Show hidden files** in Settings to include dotfiles. Refresh after external changes. Filesystem permissions still apply.
+**Recent** shows modification times. Home counts and category sizes reflect its current index, which starts at 5,000 entries. Use **Scan more** or open **Storage & cleanup** for a deeper scan. Enable **Show hidden files** in Settings to include dotfiles. Refresh after external changes. Filesystem permissions still apply.
 
 ZIP extraction rejects links, unsafe paths, more than 10,000 entries and declared output over 2 GiB.
 
@@ -151,6 +173,7 @@ These are development builds. The Android APK uses debug signing. The iOS artifa
 - [Filesystem and Trash](lib/library.dart) implement path checks, staged copies, editing and recovery.
 - [ZIP handling](lib/archives.dart) creates and extracts archives.
 - [Browser state](lib/browser.dart) handles navigation, indexing, sorting and background jobs.
+- [Storage analysis](lib/storage.dart) measures files and verifies cleanup selections for the [storage dashboard](lib/storage_view.dart).
 - [Discovery](lib/discovery.dart) listens for local file services. The [sender](lib/nearby.dart) and [receiver](lib/peer.dart) handle temporary shares.
 - [Views](lib/views.dart), [actions](lib/actions.dart) and [design](lib/design.dart) implement the responsive interface.
 - [Tests](test) use temporary directories for real file operations and cover phone, tablet and desktop layouts.
