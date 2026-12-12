@@ -60,6 +60,50 @@ void main() {
     },
   );
 
+  test('copy across libraries keeps the selection and avoids copying children twice', () async {
+    final dest = Directory.systemTemp.createTempSync('target-');
+    addTearDown(() => dest.deleteSync(recursive: true));
+    await model.refresh();
+    model.clipboard([model.folders.first, model.items.first], false);
+    model.switchTo(Library(dest.path));
+    expect(model.clip.length, 1);
+    final batch = await model.fs.pasteItems(
+      model.clip,
+      model.root,
+      false,
+      from: model.clipSource,
+    );
+    expect(batch.failure, isNull);
+    expect(
+      model.fs
+          .list(model.root, recursive: true, filesOnly: true)
+          .items
+          .single
+          .name,
+      'notes.txt',
+    );
+    expect(
+      fs.list(fs.root, recursive: true, filesOnly: true).items.single.name,
+      'notes.txt',
+    );
+    expect(model.fs.list(model.root, hidden: true).items.length, 1);
+  });
+  test(
+    'worker requests can edit, rename, archive, restore and delete',
+    () async {
+      final created = await fs.newItem(fs.root, 'Résumé.txt', false);
+      await fs.writeText(created, '', 'hello');
+      final renamed = await fs.renameItem(created, 'Notes.md');
+      final zip = await fs.zipItems(fs.root, [renamed], 'Package.zip');
+      final out = await fs.unzipItem(zip);
+      expect(await fs.loadText(fs.list(out).items.single.path), 'hello');
+      final batch = await fs.removeItems([renamed], false);
+      expect(batch.failure, isNull);
+      final restored = await fs.restoreItems([batch.done[renamed]!]);
+      expect(restored.failure, isNull);
+      expect(await fs.loadText(renamed), 'hello');
+    },
+  );
   for (final size in [
     const Size(320, 650),
     const Size(390, 844),
@@ -109,6 +153,44 @@ void main() {
             .map((e) => e.data)
             .join(' | '),
       );
+      if (size.width == 390) {
+        await tester.tap(find.text('notes.txt'));
+        await settle();
+        await tester.enterText(
+          find.byType(TextField).last,
+          'Saved from Filemate',
+        );
+        await tester.pump();
+        await tester.tap(find.text('Save'));
+        for (
+          var i = 0;
+          i < 120 && find.byType(Editor).evaluate().isNotEmpty;
+          i++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump(const Duration(milliseconds: 30));
+        }
+        await settle();
+        expect(
+          fs.readText(
+            model.items.firstWhere((i) => i.name == 'notes.txt').path,
+          ),
+          'Saved from Filemate',
+        );
+        await tester.longPress(find.text('notes (2).txt'));
+        await settle();
+        await tester.tap(find.byTooltip('Delete'));
+        await settle();
+        await tester.tap(find.text('Move to Trash'));
+        await settle();
+        expect(fs.trashList().items.length, 1);
+        await tester.tap(find.text('Undo'));
+        await settle();
+        expect(fs.trashList().items, isEmpty);
+        expect(find.text('notes (2).txt'), findsOneWidget);
+      }
       await tester.tap(find.byTooltip('Grid'));
       await settle();
       expect(model.grid, true);

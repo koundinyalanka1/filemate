@@ -36,6 +36,19 @@ enum Order { name, modified, size, type }
 typedef Location = ({Place place, String path});
 typedef Operation = String? Function(Library fs, String path);
 
+// A recursive search can include a folder alongside its own children.
+List<String> topLevel(List<Item> items) {
+  final paths = items.map((item) => item.path).toSet();
+  return paths.where((path) {
+    var parent = p.dirname(path);
+    while (parent != p.dirname(parent)) {
+      if (paths.contains(parent)) return false;
+      parent = p.dirname(parent);
+    }
+    return true;
+  }).toList();
+}
+
 class Batch {
   final Map<String, String?> done = {};
   String? failure;
@@ -93,6 +106,7 @@ class Browser extends ChangeNotifier {
   Set<String> stars = {};
   Set<String> selected = {};
   List<String> clip = [];
+  Library? clipSource;
   bool moving = false;
   bool loading = false;
   bool busy = false;
@@ -188,12 +202,14 @@ class Browser extends ChangeNotifier {
   }
 
   void clipboard(List<Item> targets, bool cut) {
-    clip = targets.map((e) => e.path).toList();
+    clipSource = fs;
+    clip = topLevel(targets);
     moving = cut;
     clear();
   }
 
   void cancelClip() {
+    clipSource = null;
     clip = [];
     notifyListeners();
   }
@@ -206,7 +222,6 @@ class Browser extends ChangeNotifier {
   void switchTo(Library next) {
     backStack.clear();
     forwardStack.clear();
-    clip = [];
     fs = next;
     _loadStars();
     indexed = [];
@@ -405,12 +420,16 @@ extension DiskJobs on Library {
       worker(this, (disk) => disk.rename(path, name));
   Future<String> importItem(String path, String dest) =>
       worker(this, (disk) => disk.importFile(path, dest));
-  Future<Batch> pasteItems(List<String> paths, String dest, bool move) =>
-      runBatch(
-        this,
-        paths,
-        (disk, path) => disk.transfer(path, dest, move: move),
-      );
+  Future<Batch> pasteItems(
+    List<String> paths,
+    String dest,
+    bool move, {
+    Library? from,
+  }) => runBatch(
+    this,
+    paths,
+    (disk, path) => disk.transfer(path, dest, move: move, from: from),
+  );
   Future<Batch> removeItems(List<String> paths, bool permanent) => runBatch(
     this,
     paths,

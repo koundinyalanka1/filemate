@@ -223,7 +223,7 @@ class Library {
     return item.renameSync(dest).path;
   }
 
-  // The sole entry point for external files selected with the system picker.
+  // Native picker paths can be outside the current library.
   String importFile(String source, String directory) {
     folder(directory);
     if (type(source) != FileSystemEntityType.file) {
@@ -231,8 +231,23 @@ class Library {
     }
     validateName(p.basename(source));
     final dest = uniquePath(p.join(directory, p.basename(source)));
-    _copy(File(source), dest);
+    _stageCopy(File(source), dest);
     return dest;
+  }
+
+  // Build the entire copy in a fresh staging directory. On error only
+  // clean up that directory, never a destination another app may have filled.
+  void _stageCopy(FileSystemEntity source, String destination) {
+    final stage = Directory(p.dirname(destination))
+        .createTempSync('.filemate-copy-');
+    try {
+      final part = p.join(stage.path, 'payload');
+      _copy(source, part);
+      vacant(destination);
+      entity(part).renameSync(destination);
+    } finally {
+      if (stage.existsSync()) stage.deleteSync(recursive: true);
+    }
   }
 
   void _copy(FileSystemEntity src, String dest) {
@@ -254,8 +269,13 @@ class Library {
     }
   }
 
-  String transfer(String source, String directory, {bool move = false}) {
-    final src = entity(source);
+  String transfer(
+    String source,
+    String directory, {
+    bool move = false,
+    Library? from,
+  }) {
+    final src = (from ?? this).entity(source);
     folder(directory);
     if (src is Directory &&
         (p.equals(source, directory) || p.isWithin(source, directory))) {
@@ -264,14 +284,7 @@ class Library {
     if (move && p.equals(p.dirname(source), directory)) return source;
     final dest = uniquePath(p.join(directory, p.basename(source)));
     if (move) return src.renameSync(dest).path;
-    try {
-      _copy(src, dest);
-    } catch (_) {
-      if (type(dest) != FileSystemEntityType.notFound) {
-        entity(dest).deleteSync(recursive: true);
-      }
-      rethrow;
-    }
+    _stageCopy(src, dest);
     return dest;
   }
 

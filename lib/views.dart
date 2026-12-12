@@ -960,7 +960,16 @@ extension _Views on _WorkspaceState {
   Widget selectable(Item file, Widget child, {double radius = 11}) {
     final chosen = b.selected.contains(file.path);
     return Tap(
-      () => b.selected.isNotEmpty ? b.select(file.path) : openItem(file),
+      () {
+        final keys = HardwareKeyboard.instance;
+        if (b.selected.isNotEmpty ||
+            keys.isControlPressed ||
+            keys.isMetaPressed) {
+          b.select(file.path);
+        } else {
+          openItem(file);
+        }
+      },
       child,
       hold: () => b.select(file.path),
       secondary: (d) => contextMenu(file, d.globalPosition),

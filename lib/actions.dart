@@ -200,9 +200,11 @@ extension _Actions on _WorkspaceState {
     if (!b.canWrite || b.clip.isEmpty) return;
     final dest = b.destination;
     final move = b.moving;
-    final batch = await perform(() => b.fs.pasteItems(b.clip, dest, move));
+    final batch = await perform(
+      () => b.fs.pasteItems(b.clip, dest, move, from: b.clipSource),
+    );
     if (batch == null || !mounted) return;
-    if (move) batch.done.forEach(b.rewrite);
+    if (move && b.clipSource?.root == b.root) batch.done.forEach(b.rewrite);
     b.clip.removeWhere(batch.done.containsKey);
     b.clear();
     toast(
@@ -226,7 +228,7 @@ extension _Actions on _WorkspaceState {
       destructive: true,
     );
     if (!mounted || !ok) return;
-    final paths = targets.map((e) => e.path).toList();
+    final paths = topLevel(targets);
     final batch = await perform(() => b.fs.removeItems(paths, permanent));
     if (batch == null || !mounted) return;
     final root = b.root;
@@ -272,7 +274,7 @@ extension _Actions on _WorkspaceState {
     );
     if (name == null || !mounted) return;
     final filename = name.toLowerCase().endsWith('.zip') ? name : '$name.zip';
-    final paths = items.map((e) => e.path).toList();
+    final paths = topLevel(items);
     final dest = p.dirname(paths.first);
     final out = await perform(() => b.fs.zipItems(dest, paths, filename));
     if (out != null && mounted) {
@@ -294,6 +296,34 @@ extension _Actions on _WorkspaceState {
   }
 
   Future<void> launch(Item item) async {
+    if (!mobile &&
+        [
+          '.exe',
+          '.bat',
+          '.cmd',
+          '.msi',
+          '.com',
+          '.desktop',
+          '.appimage',
+          '.lnk',
+          '.url',
+          '.ps1',
+          '.vbs',
+          '.command',
+          '.run',
+          '.sh',
+          '.scr',
+          '.jar',
+        ].contains(p.extension(item.path).toLowerCase())) {
+      if (!await confirm(
+            'Open external program?',
+            'Only open “${item.name}” if you trust its source.',
+            'Open',
+          ) ||
+          !mounted) {
+        return;
+      }
+    }
     await perform(() async {
       b.fs.entity(item.path);
       if (mobile) {
@@ -427,30 +457,6 @@ extension _Actions on _WorkspaceState {
       details(item);
       return;
     }
-    if (!mobile &&
-        [
-          '.exe',
-          '.bat',
-          '.cmd',
-          '.msi',
-          '.com',
-          '.desktop',
-          '.appimage',
-          '.lnk',
-          '.url',
-          '.ps1',
-          '.scr',
-          '.jar',
-        ].contains(p.extension(item.path).toLowerCase())) {
-      if (!await confirm(
-            'Open external program?',
-            'Only open “${item.name}” if you trust its source.',
-            'Open',
-          ) ||
-          !mounted) {
-        return;
-      }
-    }
     await launch(item);
   }
 
@@ -551,7 +557,8 @@ extension _Actions on _WorkspaceState {
             p.extension(it.name).toLowerCase() == '.zip' &&
             !it.folder)
           option('extract', 'Extract ZIP', LucideIcons.archiveRestore),
-        if (single && !b.canWrite)
+        if (single && !mobile) option('path', 'Copy path', LucideIcons.link),
+        if (single && (!b.canWrite || b.home && !it.folder))
           option('locate', 'Show in folder', LucideIcons.folderOpen),
         option('star', starred ? 'Unstar' : 'Add to Starred', LucideIcons.star),
         if (single) option('rename', 'Rename', LucideIcons.pencil),
@@ -604,6 +611,9 @@ extension _Actions on _WorkspaceState {
     switch (value) {
       case 'select':
         b.select(item.path);
+      case 'path':
+        Clipboard.setData(ClipboardData(text: item.path));
+        toast('Path copied');
       case 'locate':
         go(Place.files, p.dirname(item.path));
       case 'star':
