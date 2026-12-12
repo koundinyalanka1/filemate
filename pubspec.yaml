@@ -9,6 +9,8 @@ dependencies:
     sdk: flutter
   material_ui: ^1.1.0
   path: ^1.9.1
+  qr: ^3.0.2
+  xml: ^6.6.1
   ffi: ^2.2.0
   path_provider: ^2.1.5
   shared_preferences: ^2.5.3

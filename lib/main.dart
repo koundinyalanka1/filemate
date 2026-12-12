@@ -19,9 +19,12 @@ import 'usb/adb.dart';
 import 'usb/android_browser.dart';
 import 'usb/devices.dart';
 import 'usb/mtp.dart';
+import 'usb/transfer.dart';
+import 'webdav.dart';
 
 part 'actions.dart';
 part 'views.dart';
+part 'network.dart';
 
 bool get mobile => Platform.isIOS || Platform.isAndroid;
 
@@ -137,6 +140,12 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
 
   void deviceChanged() {
     final attached = devices!.attached;
+    final clip = b.remote;
+    if (clip != null &&
+        clip.mode != Connection.webdav &&
+        !devices!.devices(clip.mode).contains(clip.device)) {
+      b.cancelClip();
+    }
     if (attached == connected || !mounted) return;
     setState(() => connected = attached);
     if (showingPhone || ModalRoute.of(context)?.isCurrent != true) return;
@@ -157,6 +166,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
         context: context,
         builder: (_) => AndroidBrowser(
           hub: devices!,
+          model: b,
           library: b.fs,
           destination: b.destination,
           showHidden: b.hidden,
@@ -320,7 +330,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                             topbar(),
                             if (b.selected.isNotEmpty)
                               selectionBar()
-                            else if (b.clip.isNotEmpty)
+                            else if (b.clipCount > 0)
                               pasteBar(),
                             Expanded(
                               child: Stack(

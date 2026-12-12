@@ -120,6 +120,11 @@ extension _Views on _WorkspaceState {
                     openPhone,
                     color: connected ? jade : null,
                   ),
+                item(
+                  LucideIcons.network,
+                  'Network locations',
+                  networkLocations,
+                ),
                 caption('CATEGORIES'),
                 for (final view in categories)
                   item(
@@ -756,7 +761,7 @@ extension _Views on _WorkspaceState {
         tool(LucideIcons.x, 'Cancel transfer', b.cancelClip),
         Expanded(
           child: Text(
-            '${b.moving ? 'Move' : 'Copy'} ${amount(b.clip.length, 'item')}',
+            '${b.moving ? 'Move' : 'Copy'} ${amount(b.clipCount, 'item')}',
             style: face(13),
           ),
         ),

@@ -110,6 +110,28 @@ void main() {
     },
   );
 
+  test('ADB writes use quoted shared paths and check command status', () async {
+    final exit = [...ok, 3, ...word(1), 0];
+    final adb = await server([
+      [
+        start.first,
+        (service(r"shell,v2,raw:mkdir '/sdcard/Bob'\''s files'"), exit),
+      ],
+      [start.first, (service("shell,v2,raw:unlink '/sdcard/music 🎵'"), exit)],
+    ]);
+    expect((await adb.mkdir(ready, null, "Bob's files")).folder, isTrue);
+    await adb.remove(ready, sample);
+    expect(
+      () => adb.remove(ready, (
+        id: '/sdcard/../escape',
+        name: 'escape',
+        folder: false,
+        size: 1,
+        modified: 0,
+      )),
+      throwsA(isA<Problem>()),
+    );
+  });
   for (final modern in [false, true]) {
     test(
       'list shared storage via ${modern ? "LIS2" : "LIST"} and copy to Mac',

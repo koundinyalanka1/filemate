@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import '../library.dart';
@@ -48,9 +49,8 @@ List<Device> parseAdbDevices(String response) {
   return devices;
 }
 
-/// ADB smart socket and file sync wire formats. No shell commands or command
-/// interpolation. The Android daemon enforces its normal authorization.
-class Adb implements PhoneFiles {
+/// The Android daemon enforces USB authorization for each connection.
+class Adb implements PhoneWriter {
   final int port;
   const Adb({this.port = 5037});
 
@@ -107,7 +107,7 @@ class Adb implements PhoneFiles {
     if (data.length > 1024) {
       throw const Problem('This path is too long for ADB.');
     }
-    await wire.service('host:${device.id}');
+    await _transport(wire, device);
     await wire.service('sync:');
     wire.socket.add([
       ...ascii.encode(command),
@@ -185,6 +185,137 @@ class Adb implements PhoneFiles {
       await output.close();
     }
   });
+
+  Future<void> _transport(_Wire wire, Device device) async {
+    if (device.state != DeviceState.ready ||
+        !RegExp(r'^transport(-id)?:[a-zA-Z0-9._-]+$').hasMatch(device.id)) {
+      throw const Problem('Select an authorized device.');
+    }
+    await wire.service('host:${device.id}');
+  }
+
+  // Sync has no rename or unlink service. Only allow fixed, single-item
+  // operations on validated, quoted paths below primary shared storage.
+  String _quoted(String path) {
+    if (!path.startsWith('/sdcard/') ||
+        !path.substring(8).split('/').every(visibleName)) {
+      throw const Problem('Invalid shared storage path.');
+    }
+    return "'${path.replaceAll("'", r"'\''")}'";
+  }
+
+  Future<void> _action(Device device, String command) => _connect((wire) async {
+    await _transport(wire, device);
+    await wire.service('shell,v2,raw:$command');
+    while (true) {
+      final channel = (await wire.take(1)).single;
+      final size = await wire.length();
+      if (size > 65536) throw _protocol;
+      final chunk = await wire.take(size);
+      if (channel == 3) {
+        if (size != 1 || chunk.first != 0) {
+          throw const Problem(
+            'Android refused the change. Check for duplicate names and write access.',
+          );
+        }
+        return;
+      }
+      if (channel != 1 && channel != 2) throw _protocol;
+    }
+  });
+
+  Future<void> _publish(Device device, String source, String target) {
+    final a = _quoted(source), b = _quoted(target);
+    return _action(device, 'test ! -e $b && mv -n $a $b && test ! -e $a');
+  }
+
+  @override
+  Future<Entry> mkdir(Device device, Entry? parent, String name) async {
+    validateName(name);
+    final path = '${parent?.id ?? "/sdcard"}/$name';
+    await _action(device, 'mkdir ${_quoted(path)}');
+    return (id: path, name: name, folder: true, size: 0, modified: 0);
+  }
+
+  @override
+  Future<void> remove(Device device, Entry entry) => _action(
+    device,
+    '${entry.folder ? "rmdir" : "unlink"} ${_quoted(entry.id)}',
+  );
+
+  @override
+  Future<void> move(Device device, Entry entry, Entry? parent) {
+    validateName(entry.name);
+    return _publish(
+      device,
+      entry.id,
+      '${parent?.id ?? "/sdcard"}/${entry.name}',
+    );
+  }
+
+  @override
+  Future<Entry> upload(
+    Device device,
+    Entry? parent,
+    String name,
+    File source,
+  ) async {
+    validateName(name);
+    final dir = parent?.id ?? '/sdcard';
+    final target = '$dir/$name';
+    final random = Random.secure();
+    final suffix = List.generate(
+      4,
+      (_) => random.nextInt(1 << 32).toRadixString(16),
+    ).join();
+    final stage = '$dir/.filemate-$suffix.part';
+    final stat = await source.stat();
+    final stamp = stat.modified.millisecondsSinceEpoch ~/ 1000;
+    try {
+      await _connect((wire) async {
+        await _sync(wire, device, 'SEND', '$stage,33188');
+        var sent = 0;
+        await for (final chunk in source.openRead()) {
+          final header = ByteData(8)
+            ..setUint32(0, 0x44415441)
+            ..setUint32(4, chunk.length, Endian.little);
+          wire.socket.add(header.buffer.asUint8List());
+          wire.socket.add(chunk);
+          sent += chunk.length;
+          if (sent % (1024 * 1024) < chunk.length) {
+            await wire.socket.flush().timeout(_timeout);
+          }
+        }
+        if (sent != stat.size) {
+          throw const Problem('File changed during upload.');
+        }
+        wire.socket.add([
+          ...ascii.encode('DONE'),
+          ...(ByteData(
+            4,
+          )..setUint32(0, stamp, Endian.little)).buffer.asUint8List(),
+        ]);
+        if (await wire.type() != 'OKAY' || await wire.length() != 0) {
+          throw _protocol;
+        }
+      });
+      await _publish(device, stage, target);
+      return (
+        id: target,
+        name: name,
+        folder: false,
+        size: stat.size,
+        modified: stamp,
+      );
+    } catch (_) {
+      try {
+        await _action(device, 'unlink ${_quoted(stage)}');
+      } catch (_) {
+        // A disconnected phone can leave only the random staging file.
+      }
+      rethrow;
+    }
+  }
 
   @override
   Future<void> release() async {}

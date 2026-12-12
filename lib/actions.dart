@@ -197,29 +197,39 @@ extension _Actions on _WorkspaceState {
   }
 
   Future<void> paste() async {
-    if (b.busy || !b.canWrite || b.clip.isEmpty) return;
+    if (b.busy || !b.canWrite || b.clipCount == 0) return;
     final dest = b.destination;
     final move = b.moving;
-    final progress = TransferProgress(b.clip.length, move);
+    final remote = b.remote;
+    final progress = TransferProgress(b.clipCount, move);
     transferring = progress;
-    final batch = await perform(
-      () => b.fs.pasteItems(
-        b.clip,
-        dest,
-        move,
-        from: b.clipSource,
-        progress: progress,
-      ),
-    );
+    final batch = await perform(() async {
+      if (remote == null) {
+        return b.fs.pasteItems(
+          b.clip,
+          dest,
+          move,
+          from: b.clipSource,
+          progress: progress,
+        );
+      }
+      try {
+        return await RemoteTransfer(
+          remote.source,
+          remote.device,
+          progress,
+        ).download(remote, b.fs, dest, reopen: true);
+      } finally {
+        await remote.source.release();
+      }
+    });
     transferring = null;
     progress.dispose();
     if (batch == null || !mounted) return;
-    if (move && b.clipSource?.root == b.root) b.rewriteBatch(batch.done);
-    if (move || batch.failure != null) {
-      b.clip.removeWhere(batch.done.containsKey);
+    if (move && remote == null && b.clipSource?.root == b.root) {
+      b.rewriteBatch(batch.done);
     }
-    if (b.clip.isEmpty) b.cancelClip();
-    b.clear();
+    b.finishPaste(batch);
     toast(
       batch.failure ??
           '${move ? 'Moved' : 'Copied'} ${amount(batch.done.length, 'item')}',
@@ -576,7 +586,7 @@ extension _Actions on _WorkspaceState {
         option('star', starred ? 'Unstar' : 'Add to Starred', LucideIcons.star),
         if (single) option('rename', 'Rename', LucideIcons.pencil),
         option('copy', 'Copy', LucideIcons.copy),
-        option('cut', 'Move', LucideIcons.scissors),
+        option('cut', 'Cut', LucideIcons.scissors),
         option('zip', 'Compress to ZIP', LucideIcons.fileArchive),
         if (mobile && items.every((e) => !e.folder))
           option('share', 'Share', LucideIcons.share2),

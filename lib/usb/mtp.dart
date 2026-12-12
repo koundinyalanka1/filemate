@@ -10,7 +10,18 @@ import 'devices.dart';
 
 // ABI shared with macos/usb/bridge.c. Each call completes synchronously on
 // its worker isolate. The bridge serializes access to libmtp.
-enum _Op { scan, storage, list, receive, release }
+enum _Op {
+  scan,
+  storage,
+  list,
+  receive,
+  release,
+  upload,
+  mkdir,
+  removeFile,
+  removeFolder,
+  move,
+}
 
 enum _Kind { mtp, adbOnly, storage, folder, file }
 
@@ -21,6 +32,8 @@ typedef _Request = Int Function(
   Uint32,
   Uint32,
   Pointer<Utf8>,
+  Pointer<Utf8>,
+  Uint32,
   Pointer<NativeFunction<_Emit>>,
 );
 typedef _Call = int Function(
@@ -29,6 +42,8 @@ typedef _Call = int Function(
   int,
   int,
   Pointer<Utf8>,
+  Pointer<Utf8>,
+  int,
   Pointer<NativeFunction<_Emit>>,
 );
 
@@ -41,6 +56,8 @@ List<_Record> _run(
   int storage,
   int object,
   String? path,
+  String? name,
+  int source,
 ) {
   final call = Pointer<NativeFunction<_Request>>.fromAddress(address)
       .asFunction<_Call>();
@@ -65,6 +82,7 @@ List<_Record> _run(
     }
   });
   final target = path?.toNativeUtf8() ?? nullptr;
+  final filename = name?.toNativeUtf8() ?? nullptr;
   try {
     final code = call(
       op.index,
@@ -72,6 +90,8 @@ List<_Record> _run(
       storage,
       object,
       target,
+      filename,
+      source,
       callback.nativeFunction,
     );
     if (code != 0) {
@@ -80,6 +100,9 @@ List<_Record> _run(
         2 => 'Cannot open this device. Unlock it, choose File transfer and close other MTP apps.',
         3 => 'No storage is shared. Unlock your phone and allow file access.',
         4 => 'This folder is unavailable. Reconnect your phone and try again.',
+        6 => 'The phone refused the upload. Check write access and free space.',
+        7 => 'This device could not move the item. Try copying it instead.',
+        8 => 'The phone kept the original. The item changed or is protected.',
         _ =>
           'The MTP transfer stopped. Check the connection and available space.',
       });
@@ -88,10 +111,11 @@ List<_Record> _run(
   } finally {
     callback.close();
     if (target != nullptr) malloc.free(target);
+    if (filename != nullptr) malloc.free(filename);
   }
 }
 
-class Mtp implements PhoneFiles {
+class Mtp implements PhoneWriter {
   // Keep the bridge (and the session it owns) loaded for the lifetime of
   // the app. Send only the entry point address to the worker isolates.
   final DynamicLibrary? _library;
@@ -120,11 +144,14 @@ class Mtp implements PhoneFiles {
     int storage = 0,
     int object = 0,
     String? path,
+    String? name,
+    int source = 0,
   }) {
     final address = _entry;
     final next = _tail.then(
-      (_) =>
-          Isolate.run(() => _run(address, op, device, storage, object, path)),
+      (_) => Isolate.run(
+        () => _run(address, op, device, storage, object, path, name, source),
+      ),
     );
     _tail = next.then<void>((_) {}, onError: (Object _) {});
     return next;
@@ -183,6 +210,77 @@ class Mtp implements PhoneFiles {
         'File size changed during transfer. Refresh and retry.',
       );
     }
+  }
+
+  Future<List<_Record>> _write(
+    _Op op,
+    Device device,
+    Entry? target, {
+    String? name,
+    String? path,
+    Entry? source,
+  }) async {
+    if (target == null) throw const Problem('Choose a storage volume first.');
+    if (name != null) validateName(name);
+    final parts = target.id.split('/');
+    return _request(
+      op,
+      device: int.parse(device.id),
+      storage: int.parse(parts.first),
+      object: int.parse(parts.last),
+      name: name,
+      path: path,
+      source: source == null ? 0 : int.parse(source.id.split('/').last),
+    );
+  }
+
+  Future<Entry> _create(
+    Device device,
+    Entry? parent,
+    String name,
+    File? file,
+  ) async {
+    final record = (await _write(
+      file == null ? _Op.mkdir : _Op.upload,
+      device,
+      parent,
+      name: name,
+      path: file?.path,
+    )).single;
+    return (
+      id: '${parent!.id.split('/').first}/${record.id}',
+      name: record.name,
+      folder: file == null,
+      size: record.size,
+      modified: record.modified,
+    );
+  }
+
+  @override
+  Future<Entry> upload(
+    Device device,
+    Entry? parent,
+    String name,
+    File source,
+  ) => _create(device, parent, name, source);
+
+  @override
+  Future<Entry> mkdir(Device device, Entry? parent, String name) =>
+      _create(device, parent, name, null);
+
+  @override
+  Future<void> remove(Device device, Entry entry) async {
+    await _write(
+      entry.folder ? _Op.removeFolder : _Op.removeFile,
+      device,
+      entry,
+      name: entry.name,
+    );
+  }
+
+  @override
+  Future<void> move(Device device, Entry entry, Entry? parent) async {
+    await _write(_Op.move, device, parent, source: entry);
   }
 
   @override

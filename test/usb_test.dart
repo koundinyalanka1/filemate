@@ -135,10 +135,18 @@ void main() {
     await tester.tap(find.text('Browse'));
     await tester.pumpAndSettle();
     expect(find.text('DCIM'), findsOneWidget);
+    await tester.tap(find.byTooltip('Select DCIM'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Cut'));
+    await tester.pumpAndSettle();
+    expect(model.remote?.entries.single.name, 'DCIM');
+    expect(model.moving, isTrue);
+    expect(find.text('Paste here'), findsOneWidget);
     mtp.connected = [];
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
     expect(find.text('DCIM'), findsNothing);
+    expect(model.remote, isNull);
     expect(find.text('Connect with MTP'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });

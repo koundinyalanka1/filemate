@@ -6,7 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../library.dart';
 
-enum Connection { mtp, adb }
+enum Connection { mtp, adb, webdav }
 
 enum DeviceState { ready, debuggingOnly, unauthorized, offline }
 
@@ -29,7 +29,14 @@ abstract interface class PhoneFiles {
 /// Poll each transport independently. A slow MTP operation must never cause
 /// a queue of scans or prevent ADB authorization updates.
 class DeviceHub extends ChangeNotifier {
-  DeviceHub(this.mtp, this.adb);
+  DeviceHub(this.mtp, this.adb) : server = null;
+  DeviceHub.network(PhoneWriter files, Device location)
+    : server = location,
+      mtp = files,
+      adb = files {
+    _devices[Connection.webdav] = [location];
+  }
+  final Device? server;
   final PhoneFiles mtp, adb;
   final _pending = <Connection>{};
   final _devices = <Connection, List<Device>>{};
@@ -50,7 +57,9 @@ class DeviceHub extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
-    await Future.wait(Connection.values.map(_scan));
+    if (server == null) {
+      await Future.wait([_scan(Connection.mtp), _scan(Connection.adb)]);
+    }
   }
 
   Future<void> _scan(Connection mode) async {
@@ -117,4 +126,32 @@ Future<String> importFromPhone(
   } finally {
     if (await stage.exists()) await stage.delete(recursive: true);
   }
+}
+
+/// All destinations are children of a browsed directory. A null directory
+/// denotes shared storage on ADB. MTP requires a specific volume.
+abstract interface class PhoneWriter implements PhoneFiles {
+  Future<Entry> upload(Device device, Entry? parent, String name, File source);
+  Future<Entry> mkdir(Device device, Entry? parent, String name);
+  Future<void> remove(Device device, Entry entry);
+
+  /// Perform the move on the phone without round-tripping the bytes over USB.
+  Future<void> move(Device device, Entry entry, Entry? parent);
+}
+
+class PhoneClip {
+  final PhoneFiles source;
+  final Device device;
+  final Connection mode;
+  final List<Entry> parents, entries;
+  final bool cut;
+  PhoneClip(
+    this.source,
+    this.device,
+    this.mode,
+    List<Entry> trail,
+    Iterable<Entry> files,
+    this.cut,
+  ) : parents = List.unmodifiable(trail),
+      entries = files.toList();
 }

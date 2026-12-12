@@ -102,3 +102,32 @@ int LIBMTP_Get_File_To_File(LIBMTP_mtpdevice_t *d, uint32_t id, const char *path
   fputs("hello", output);
   return fclose(output);
 }
+
+LIBMTP_file_t *LIBMTP_new_file_t(void) { return calloc(1, sizeof(LIBMTP_file_t)); }
+int LIBMTP_Send_File_From_File(LIBMTP_mtpdevice_t *d, const char *path,
+    LIBMTP_file_t *file, LIBMTP_progressfunc_t progress, const void *data) {
+  if (d != &phone || file->parent_id != 777 || file->storage_id != memory.id ||
+      file->filesize != 5 || !file->filename) return -1;
+  file->item_id = 999;
+  return 0;
+}
+uint32_t LIBMTP_Create_Folder(LIBMTP_mtpdevice_t *d, char *name, uint32_t parent, uint32_t storage) {
+  return !parent && storage == memory.id ? 456 : 0;
+}
+int LIBMTP_Move_Object(LIBMTP_mtpdevice_t *d, uint32_t id, uint32_t storage, uint32_t parent) {
+  return !(id == 999 && parent == 456 && storage == memory.id);
+}
+LIBMTP_file_t *LIBMTP_Get_Filemetadata(LIBMTP_mtpdevice_t *d, uint32_t id) {
+  LIBMTP_file_t *item = LIBMTP_new_file_t();
+  item->item_id = id;
+  item->filename = id == 999 ? "copy.txt" : "Documents";
+  item->storage_id = memory.id;
+  item->filetype = id == 999 ? LIBMTP_FILETYPE_TEXT : LIBMTP_FILETYPE_FOLDER;
+  return item;
+}
+int LIBMTP_Get_Children(LIBMTP_mtpdevice_t *d, uint32_t storage, uint32_t parent, uint32_t **out) {
+  return parent == 777 ? 1 : 0;
+}
+int LIBMTP_Delete_Object(LIBMTP_mtpdevice_t *d, uint32_t id) {
+  return id != 999;
+}

@@ -32,6 +32,12 @@ void main() {
     final fs = Library(temp.path);
     final target = await importFromPhone(mtp, phone, file, fs, fs.root);
     expect(await File(target).readAsString(), 'hello');
+    final uploaded = await mtp.upload(phone, folder, 'copy.txt', File(target));
+    expect(uploaded.id, '65537/999');
+    final created = await mtp.mkdir(phone, storage, 'Destination');
+    await mtp.move(phone, uploaded, created);
+    await mtp.remove(phone, uploaded);
+    await expectLater(mtp.remove(phone, folder), throwsA(isA<Problem>()));
     expect((await mtp.discover()).single, phone);
     expect(sessions(), 1);
     unplug();

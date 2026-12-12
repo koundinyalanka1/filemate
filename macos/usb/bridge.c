@@ -3,13 +3,15 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <time.h>
+#include <sys/stat.h>
+#include <string.h>
 #include <pthread.h>
 #include <libusb.h>
 #include <libmtp.h>
 
 typedef void (*emit_fn)(int kind, uint64_t id, uint64_t size, int64_t modified,
                         const char *name);
-enum { SCAN, STORAGE, LIST, RECEIVE, RELEASE };
+enum { SCAN, STORAGE, LIST, RECEIVE, RELEASE, UPLOAD, MKDIR, REMOVE_FILE, REMOVE_FOLDER, MOVE };
 enum { USB_MTP, USB_ADB, VOLUME, FOLDER, FILE_ENTRY };
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -115,7 +117,7 @@ static int open_phone(uint64_t id, emit_fn emit) {
 }
 
 static int request(int op, uint64_t id, uint32_t storage, uint32_t object,
-                   const char *path, emit_fn emit) {
+                   const char *path, const char *name, uint32_t source, emit_fn emit) {
   if (op == RELEASE) {
     release();
     return 0;
@@ -130,6 +132,58 @@ static int request(int op, uint64_t id, uint32_t storage, uint32_t object,
   LIBMTP_Clear_Errorstack(phone);
   if (op == RECEIVE)
     return LIBMTP_Get_File_To_File(phone, object, path, NULL, NULL) ? 5 : 0;
+  // The MTP root handle for writing is zero, while listing uses UINT32_MAX.
+  uint32_t parent = object == LIBMTP_FILES_AND_FOLDERS_ROOT ? 0 : object;
+  if (op == UPLOAD) {
+    struct stat info;
+    if (!name || !path || stat(path, &info) || !S_ISREG(info.st_mode)) return 6;
+    LIBMTP_file_t *file = LIBMTP_new_file_t();
+    if (!file) return 6;
+    file->storage_id = storage;
+    file->parent_id = parent;
+    file->filesize = info.st_size;
+    file->filename = strdup(name);
+    file->filetype = LIBMTP_FILETYPE_UNKNOWN;
+    file->modificationdate = info.st_mtime;
+    int failed = !file->filename ||
+      LIBMTP_Send_File_From_File(phone, path, file, NULL, NULL) || !file->item_id;
+    if (!failed) emit(FILE_ENTRY, file->item_id, file->filesize, file->modificationdate, file->filename);
+    LIBMTP_destroy_file_t(file);
+    return failed ? 6 : 0;
+  }
+  if (op == MKDIR) {
+    if (!name) return 6;
+    char *copy = strdup(name);
+    if (!copy) return 6;
+    uint32_t folder = LIBMTP_Create_Folder(phone, copy, parent, storage);
+    free(copy);
+    if (!folder) return 6;
+    emit(FOLDER, folder, 0, 0, name);
+    return 0;
+  }
+  if (op == MOVE) {
+    if (!source || source == UINT32_MAX || source == parent) return 7;
+    return LIBMTP_Move_Object(phone, source, storage, parent) ? 7 : 0;
+  }
+  if (op == REMOVE_FILE || op == REMOVE_FOLDER) {
+    // Never apply recursive deletion to an unverified tree. Recheck the
+    // object immediately before removal, including hidden children.
+    if (!object || object == UINT32_MAX || !name) return 8;
+    LIBMTP_file_t *item = LIBMTP_Get_Filemetadata(phone, object);
+    if (!item) return 8;
+    int matches = item->filename && !strcmp(item->filename, name) &&
+        item->storage_id == storage &&
+        ((item->filetype == LIBMTP_FILETYPE_FOLDER) == (op == REMOVE_FOLDER));
+    LIBMTP_destroy_file_t(item);
+    if (!matches) return 8;
+    if (op == REMOVE_FOLDER) {
+      uint32_t *children = NULL;
+      int count = LIBMTP_Get_Children(phone, storage, object, &children);
+      free(children);
+      if (count != 0) return 8;
+    }
+    return LIBMTP_Delete_Object(phone, object) ? 8 : 0;
+  }
   if (op != LIST) return 4;
   LIBMTP_file_t *files = LIBMTP_Get_Files_And_Folders(phone, storage, object);
   if (!files && LIBMTP_Get_Errorstack(phone)) return 4;
@@ -146,9 +200,9 @@ static int request(int op, uint64_t id, uint32_t storage, uint32_t object,
 
 __attribute__((visibility("default")))
 int fm_usb(int op, uint64_t id, uint32_t storage, uint32_t object,
-           const char *path, emit_fn emit) {
+           const char *path, const char *name, uint32_t source, emit_fn emit) {
   pthread_mutex_lock(&lock);
-  int result = request(op, id, storage, object, path, emit);
+  int result = request(op, id, storage, object, path, name, source, emit);
   pthread_mutex_unlock(&lock);
   return result;
 }

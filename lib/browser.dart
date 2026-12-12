@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'archives.dart';
 import 'library.dart';
+import 'usb/devices.dart';
 
 part 'transfers.dart';
 
@@ -109,6 +110,16 @@ class Browser extends ChangeNotifier {
   Set<String> stars = {};
   Set<String> selected = {};
   List<String> clip = [];
+  PhoneClip? remote;
+  int get clipCount => remote?.entries.length ?? clip.length;
+  void remoteClipboard(PhoneClip incoming) {
+    remote = incoming;
+    clip = [];
+    clipSource = null;
+    moving = incoming.cut;
+    clear();
+  }
+
   Library? clipSource;
   bool moving = false;
   bool loading = false;
@@ -213,13 +224,25 @@ class Browser extends ChangeNotifier {
   }
 
   void clipboard(List<Item> targets, bool cut) {
+    remote = null;
     clipSource = fs;
     clip = topLevel(targets);
     moving = cut;
     clear();
   }
 
+  void finishPaste(Batch result) {
+    if (moving || result.failure != null) {
+      clip.removeWhere(result.done.containsKey);
+      remote?.entries.removeWhere((e) => result.done.containsKey(e.name));
+    }
+    if (clipCount == 0) cancelClip();
+    clear();
+  }
+
   void cancelClip() {
+    remote = null;
+    moving = false;
     clipSource = null;
     clip = [];
     notifyListeners();
