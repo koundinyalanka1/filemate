@@ -16,9 +16,6 @@ on:
       - 'pubspec.*'
 permissions:
   contents: read
-concurrency:
-  group: filemate-build-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   build:
     name: ${{ matrix.target }}
@@ -33,18 +30,38 @@ jobs:
           - {target: macos, runner: macos-15, command: 'macos --release'}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    concurrency:
+      group: filemate-${{ matrix.target }}-${{ github.ref }}
+      cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - if: matrix.target == 'linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev ninja-build clang cmake pkg-config
       - if: matrix.target == 'android'
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
-      - uses: subosito/flutter-action@v2
+      - name: Install Flutter on Windows with the runner's 7-Zip
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          $base = 'https://storage.googleapis.com/flutter_infra_release/releases'
+          $manifest = Invoke-RestMethod "$base/releases_windows.json"
+          $sdk = $manifest.releases | Where-Object {
+            $_.version -eq '3.50.3' -and $_.channel -eq 'stable' -and $_.dart_sdk_arch -eq 'x64'
+          } | Select-Object -First 1
+          if (-not $sdk) { throw 'Flutter SDK release missing' }
+          $zip = Join-Path $env:RUNNER_TEMP 'flutter.zip'
+          curl.exe -fsSL --retry 3 "$base/$($sdk.archive)" -o $zip
+          if ((Get-FileHash $zip).Hash -ne $sdk.sha256) { throw 'SDK checksum mismatch' }
+          7z.exe x -y $zip "-o$env:RUNNER_TEMP" -bso0
+          if ($LASTEXITCODE -ne 0) { throw 'SDK extraction failed' }
+          "$env:RUNNER_TEMP\flutter\bin" | Out-File $env:GITHUB_PATH -Append
+      - if: matrix.target != 'windows'
+        uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.50.3'
           channel: stable
@@ -55,10 +72,20 @@ jobs:
           flutter analyze
           flutter test
       - run: flutter build ${{ matrix.command }} --no-pub
-      - if: matrix.target == 'android'
-        uses: actions/upload-artifact@v4
+      - if: matrix.target == 'linux'
+        run: tar -C build/linux/x64/release -czf linux-x64.tar.gz bundle
+      - if: matrix.target == 'macos'
+        run: tar -C build/macos/Build/Products/Release -czf macos.tar.gz Filemate.app
+      - if: matrix.target == 'ios'
+        run: tar -C build/ios/iphonesimulator -czf ios-simulator.tar.gz Runner.app
+      - uses: actions/upload-artifact@v4
         with:
-          name: filemate-android-debug
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          name: filemate-${{ matrix.target }}
+          path: |
+            build/app/outputs/flutter-apk/app-debug.apk
+            build/windows/x64/runner/Release/
+            linux-x64.tar.gz
+            macos.tar.gz
+            ios-simulator.tar.gz
           if-no-files-found: error
           retention-days: 7
