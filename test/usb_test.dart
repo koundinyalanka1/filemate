@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:filemate/browser.dart';
 import 'package:filemate/library.dart';
+import 'package:filemate/main.dart' show Filemate, Workspace;
 import 'package:filemate/usb/android_browser.dart';
 import 'package:filemate/usb/devices.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const pixel = (id: '1', name: 'Pixel 9', state: DeviceState.ready);
 const waiting = (id: '1', name: 'Pixel 9', state: DeviceState.unauthorized);
@@ -100,6 +103,45 @@ void main() {
       hub = DeviceHub(mtp, adb);
     },
   );
+
+  testWidgets('sidebar detects a new phone and Browse opens its folder', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1240, 820);
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final model = Browser(fs, await SharedPreferences.getInstance());
+    addTearDown(model.dispose);
+    mtp.folders[null] = [folder('Internal storage')];
+    mtp.folders['Internal storage'] = [folder('DCIM')];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: Filemate(model).theme(Brightness.light),
+        home: Workspace(model, usb: DeviceHub(mtp, adb)),
+      ),
+    );
+    for (var i = 0; i < 120 && model.loading; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(find.text('Android USB'), findsOneWidget);
+    mtp.connected = [pixel];
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('Android connected'), findsOneWidget);
+    await tester.tap(find.text('Browse'));
+    await tester.pumpAndSettle();
+    expect(find.text('DCIM'), findsOneWidget);
+    mtp.connected = [];
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('DCIM'), findsNothing);
+    expect(find.text('Connect with MTP'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   test('slow MTP polling never queues scans or delays ADB', () async {
     mtp.scanning = Completer();

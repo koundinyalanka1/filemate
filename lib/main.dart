@@ -116,7 +116,8 @@ class Filemate extends StatelessWidget {
 
 class Workspace extends StatefulWidget {
   final Browser model;
-  const Workspace(this.model, {super.key});
+  final DeviceHub? usb;
+  const Workspace(this.model, {this.usb, super.key});
   @override
   State<Workspace> createState() => _WorkspaceState();
 }
@@ -128,7 +129,8 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   final focus = FocusNode();
   final workspaceFocus = FocusNode(debugLabel: "File list");
   Timer? timer;
-  final devices = Platform.isMacOS ? DeviceHub(Mtp(), const Adb()) : null;
+  late final devices =
+      widget.usb ?? (Platform.isMacOS ? DeviceHub(Mtp(), const Adb()) : null);
   bool connected = false;
   bool showingPhone = false;
 

@@ -79,6 +79,10 @@ jobs:
         run: |
           release=build/macos/Build/Products/Release
           python3 macos/usb/smoke.py "$release/Filemate.app/Contents/Frameworks/libfilemate_usb.dylib"
+          usb=macos/Flutter/ephemeral/usb
+          clang -dynamiclib -I"$usb/libusb-1.0.29/libusb" -I"$usb/libmtp-1.1.22/src" \
+            macos/usb/bridge.c macos/usb/test_device.c -o "$RUNNER_TEMP/phone.dylib"
+          flutter test --no-pub --dart-define="USB_TEST_LIBRARY=$RUNNER_TEMP/phone.dylib" macos/usb/mtp_test.dart
           tar -C "$release" -czf macos.tar.gz Filemate.app
       - if: matrix.target == 'ios'
         run: tar -C build/ios/iphonesimulator -czf ios-simulator.tar.gz Runner.app

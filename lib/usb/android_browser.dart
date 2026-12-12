@@ -266,42 +266,45 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
                                 : () => load(path.sublist(0, path.length - 1)),
                           ),
                           Expanded(
-                            child: SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              reverse: true,
-                              child: Row(
-                                children: [
-                                  for (int i = 0; i <= path.length; i++) ...[
-                                    if (i > 0)
-                                      Icon(
-                                        LucideIcons.chevronRight,
-                                        size: 14,
-                                        color: context.muted,
-                                      ),
-                                    Tap(
-                                      busy || loading || i == path.length
-                                          ? null
-                                          : () => load(path.sublist(0, i)),
-                                      Padding(
-                                        padding: const EdgeInsets.all(8),
-                                        child: Text(
-                                          i == 0
-                                              ? (mtp
-                                                    ? 'Storage'
-                                                    : 'Shared storage')
-                                              : path[i - 1].name,
-                                          style: face(
-                                            13,
-                                            color: i == path.length
-                                                ? context.ink
-                                                : context.muted,
-                                            weight: FontWeight.w600,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                reverse: true,
+                                child: Row(
+                                  children: [
+                                    for (int i = 0; i <= path.length; i++) ...[
+                                      if (i > 0)
+                                        Icon(
+                                          LucideIcons.chevronRight,
+                                          size: 14,
+                                          color: context.muted,
+                                        ),
+                                      Tap(
+                                        busy || loading || i == path.length
+                                            ? null
+                                            : () => load(path.sublist(0, i)),
+                                        Padding(
+                                          padding: const EdgeInsets.all(8),
+                                          child: Text(
+                                            i == 0
+                                                ? (mtp
+                                                      ? 'Storage'
+                                                      : 'Shared storage')
+                                                : path[i - 1].name,
+                                            style: face(
+                                              13,
+                                              color: i == path.length
+                                                  ? context.ink
+                                                  : context.muted,
+                                              weight: FontWeight.w600,
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    ),
+                                    ],
                                   ],
-                                ],
+                                ),
                               ),
                             ),
                           ),
@@ -608,11 +611,13 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
                   style: face(12, color: context.muted),
                 ),
               ),
-            if (!entry.folder || mtp && path.isEmpty)
+            if (!compact || !entry.folder || mtp && path.isEmpty)
               SizedBox(
                 width: 85,
                 child: Text(
-                  bytes(entry.size),
+                  entry.folder && !(mtp && path.isEmpty)
+                      ? ''
+                      : bytes(entry.size),
                   textAlign: TextAlign.right,
                   style: face(12.5, color: context.muted),
                 ),

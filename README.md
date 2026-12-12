@@ -24,6 +24,25 @@ Choose **New → Import files** to bring in files from the system picker, or cre
 
 The screenshots show the Linux release with a sample library at desktop and phone widths. The app reads the files on your device.
 
+## Android USB on macOS
+
+Open Filemate on your Mac and connect your unlocked Android phone with a USB data cable. Allow the accessory if macOS asks. Filemate checks at launch, on resume and every two seconds while open. Choose **Browse** in the connection notice or open **Android USB** in the sidebar. You can also open the browser before plugging in the phone.
+
+![Android files in Filemate with the MTP tab selected](docs/android-usb.png)
+
+The screenshot shows the browser with a simulated phone. Switch tabs to use either connection.
+
+| Connection | Setup | What you can browse |
+| --- | --- | --- |
+| MTP | Choose **File transfer** in the phone’s USB notification and allow access. Close other apps using MTP. USB debugging can stay off. | Volumes shared by the phone, including an SD card when exposed |
+| ADB | Install [Android SDK Platform Tools](https://developer.android.com/tools/releases/platform-tools) on the Mac. Start the local server with `adb start-server` if it isn’t already running. Enable USB debugging on the phone and approve the Mac’s key only if you trust it. | Shared storage under `/sdcard` with the permissions granted by Android |
+
+Filemate reads the local ADB server on `127.0.0.1:5037`. It updates the view when the phone authorizes the Mac or disconnects. If multiple devices are available, choose one under **Android files**. MTP and ADB list their own devices independently.
+
+Open a local destination folder first. In the Android browser, navigate folders, filter by filename and use the download icon to copy an individual file to that folder. The footer shows where it will go. Copies keep both files when a name is taken. Phone access is read-only.
+
+A charging-only cable or USB mode may leave the phone invisible to macOS. If storage is locked or another app holds the MTP session, unlock the phone, close the other app and use **Try again**. Some cameras use the same USB interface as MTP and can appear as USB devices.
+
 ## Storage and access
 
 | Platform | Where files live |
@@ -71,7 +90,7 @@ flutter run
 | --- | --- | --- |
 | Linux | `flutter build linux --release` | Clang, CMake, Ninja, pkg-config and GTK 3 development headers. The runtime needs GTK 3 and OpenGL ES 2. |
 | Windows | `flutter build windows --release` | Windows with Visual Studio and Desktop development with C++ |
-| macOS | `flutter build macos --release` | macOS with Xcode |
+| macOS | `flutter build macos --release` | macOS with Xcode and network access for the first USB library build |
 | Android | `flutter build apk --debug` | Android SDK 36 and JDK 21 |
 | iOS Simulator | `flutter build ios --simulator --debug --no-codesign` | macOS with Xcode and an installed simulator runtime |
 
@@ -88,3 +107,11 @@ These are development builds. The Android APK uses debug signing. The iOS artifa
 - [Tests](test) use temporary directories for real file operations and cover phone, tablet and desktop layouts.
 
 Inter is bundled under the [SIL Open Font License](assets/Inter-OFL.txt). Icons use [Lucide](https://lucide.dev/license). The Filemate mark is in [assets/filemate.svg](assets/filemate.svg).
+
+### Mac USB dependencies and checks
+
+The Xcode build runs [build.sh](macos/usb/build.sh) to fetch, verify and build [libusb 1.0.29](https://github.com/libusb/libusb/releases/download/v1.0.29/libusb-1.0.29.tar.bz2) and [libmtp 1.1.22](https://github.com/libmtp/libmtp/releases/download/v1.1.22/libmtp-1.1.22.tar.gz) from the upstream source releases. Both are dynamically linked. Their LGPL licenses are packaged under `Filemate.app/Contents/Resources/USB`. The app stays sandboxed, with USB and outgoing connection entitlements. Android Platform Tools are installed separately.
+
+The Mac CI job loads the packaged libraries and checks discovery, then runs a simulated phone through the C bridge and Dart bindings. The Flutter suite covers hot-plug changes, stale results, authorization and transfers against a local ADB test server. These checks do not exercise a physical USB cable or a particular phone’s firmware.
+
+For a hardware check, connect a phone before launch and again with the Android browser open. Browse MTP with debugging off. Then start ADB, accept the phone prompt and switch tabs. Copy a known file through each path, compare its contents and unplug while viewing a folder. Confirm the listing clears and reconnecting shows the device again.

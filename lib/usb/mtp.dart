@@ -34,16 +34,16 @@ typedef _Call = int Function(
 
 typedef _Record = ({_Kind kind, int id, String name, int size, int modified});
 
-List<_Record> _run(_Op op, int device, int storage, int object, String? path) {
-  final library = DynamicLibrary.open(
-    p.join(
-      p.dirname(Platform.resolvedExecutable),
-      '..',
-      'Frameworks',
-      'libfilemate_usb.dylib',
-    ),
-  );
-  final call = library.lookupFunction<_Request, _Call>('fm_usb');
+List<_Record> _run(
+  int address,
+  _Op op,
+  int device,
+  int storage,
+  int object,
+  String? path,
+) {
+  final call = Pointer<NativeFunction<_Request>>.fromAddress(address)
+      .asFunction<_Call>();
   final rows = <_Record>[];
   final callback = NativeCallable<_Emit>.isolateLocal((
     int kind,
@@ -92,6 +92,24 @@ List<_Record> _run(_Op op, int device, int storage, int object, String? path) {
 }
 
 class Mtp implements PhoneFiles {
+  // Keep the bridge (and the session it owns) loaded for the lifetime of
+  // the app. Send only the entry point address to the worker isolates.
+  final DynamicLibrary? _library;
+  Mtp([this._library]);
+
+  late final int _entry =
+      (_library ??
+              DynamicLibrary.open(
+                p.join(
+                  p.dirname(Platform.resolvedExecutable),
+                  '..',
+                  'Frameworks',
+                  'libfilemate_usb.dylib',
+                ),
+              ))
+          .lookup<NativeFunction<_Request>>('fm_usb')
+          .address;
+
   // Keep Dart invocation order too, even when closing and reopening the page
   // before a prior native call has completed.
   Future<void> _tail = Future.value();
@@ -103,8 +121,10 @@ class Mtp implements PhoneFiles {
     int object = 0,
     String? path,
   }) {
+    final address = _entry;
     final next = _tail.then(
-      (_) => Isolate.run(() => _run(op, device, storage, object, path)),
+      (_) =>
+          Isolate.run(() => _run(address, op, device, storage, object, path)),
     );
     _tail = next.then<void>((_) {}, onError: (Object _) {});
     return next;
