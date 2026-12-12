@@ -75,7 +75,11 @@ jobs:
       - if: matrix.target == 'linux'
         run: tar -C build/linux/x64/release -czf linux-x64.tar.gz bundle
       - if: matrix.target == 'macos'
-        run: tar -C build/macos/Build/Products/Release -czf macos.tar.gz Filemate.app
+        name: Verify USB libraries and package the Mac app
+        run: |
+          release=build/macos/Build/Products/Release
+          python3 macos/usb/smoke.py "$release/Filemate.app/Contents/Frameworks/libfilemate_usb.dylib"
+          tar -C "$release" -czf macos.tar.gz Filemate.app
       - if: matrix.target == 'ios'
         run: tar -C build/ios/iphonesimulator -czf ios-simulator.tar.gz Runner.app
       - uses: actions/upload-artifact@v4
