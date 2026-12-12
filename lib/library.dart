@@ -32,10 +32,9 @@ Kind kindOf(String path) {
   return Kind.other;
 }
 
-bool isText(String path) =>
-    '.txt .md .csv .tsv .json .xml .log .yaml .yml .html .css .js .ts .dart .py .toml .ini .sh .c .cpp .rs .java .kt .swift .sql .svg'
-        .split(' ')
-        .contains(p.extension(path).toLowerCase());
+bool isText(String path) => '.txt .md .csv .tsv .json .xml .log .yaml .yml .html .css .js .ts .dart .py .toml .ini .sh .c .cpp .rs .java .kt .swift .sql .svg'
+    .split(' ')
+    .contains(p.extension(path).toLowerCase());
 
 class Item {
   final String path;
