@@ -58,6 +58,7 @@ class _LocationsState extends State<_Locations> {
   }
 
   void connect() {
+    FocusScope.of(context).unfocus();
     try {
       final dav = WebDav(
         url.text,

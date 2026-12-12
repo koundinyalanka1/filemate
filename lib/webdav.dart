@@ -210,15 +210,17 @@ class WebDav implements PhoneWriter {
             : url,
       ).toString();
       final tag = prop('getetag')?.innerText;
+      _tags.remove(id);
       if (tag != null && !tag.startsWith('W/')) _tags[id] = tag;
       var modified = 0;
-      try {
-        modified =
-            HttpDate.parse(prop('getlastmodified')?.innerText ?? '')
-                .millisecondsSinceEpoch ~/
-            1000;
-      } on HttpException {
-        modified = 0;
+      final modifiedText = prop('getlastmodified')?.innerText;
+      if (modifiedText != null && modifiedText.isNotEmpty) {
+        try {
+          modified =
+              HttpDate.parse(modifiedText).millisecondsSinceEpoch ~/ 1000;
+        } on HttpException {
+          modified = 0;
+        }
       }
       results.add((
         id: id,

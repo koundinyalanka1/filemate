@@ -2,7 +2,7 @@
 
 [![Native builds](https://github.com/koundinyalanka1/filemate/actions/workflows/build.yml/badge.svg)](https://github.com/koundinyalanka1/filemate/actions/workflows/build.yml)
 
-Filemate is a local file manager for Android, iOS, Linux, macOS and Windows. It uses Flutter and works offline. No account or sync service is required.
+Filemate is a local file manager for Android, iOS, Linux, macOS and Windows. It uses Flutter and manages local files offline. No account or sync service is required.
 
 ![Filemate Home with file categories, folders and recent documents](docs/desktop.png)
 
@@ -12,7 +12,7 @@ Choose **New → Import files** to bring in files from the system picker, or cre
 
 - **Find** files by typing part of a name. Search starts in the current folder or view. Home searches the entire library. Choose **Scan more** to extend a large search.
 - **Organize** files in a list or grid. Sort by name, date, type or size. Star important items to keep them together.
-- **Select** with a long press, Ctrl-click, Command-click or the three-dot menu. Choose **Copy** or **Move**, navigate to a destination and choose **Paste here**. New copies receive a numbered suffix if the name is taken.
+- **Select** with a long press, Ctrl-click, Command-click or the three-dot menu. Choose **Copy** or **Cut**, navigate to a destination and choose **Paste here**. New copies receive a numbered suffix if the name is taken.
 - **Open** pictures to zoom in. Edit UTF-8 text up to 1 MiB. Filemate checks for changes on disk before saving. Other file types open through an installed app.
 - **Compress** one or more items into a ZIP beside the first selected item. Extract a ZIP into a new folder next to it.
 - **Restore** deleted files from Trash, or use **Undo** immediately. Trash lives in the library’s hidden `.filemate-trash` folder and continues to use disk space. Emptying it permanently removes the items. Back up important data before testing.
@@ -23,6 +23,26 @@ Choose **New → Import files** to bring in files from the system picker, or cre
 </p>
 
 The screenshots show the Linux release with a sample library at desktop and phone widths. The app reads the files on your device.
+
+## Copy, cut and paste
+
+Use the selection toolbar or the keyboard shortcuts below. Filemate’s clipboard travels with you between folders and libraries. Copy stays available for repeated pastes. Use the × to clear it. Cut moves items only when you paste.
+
+Local copies use up to three concurrent native file copies in a background worker. Filemate stages each item before publishing it. Same-drive moves use a rename. Across drives, Filemate checks the file contents and moves the original into the source library’s Trash. That keeps the source recoverable and uses space until you empty Trash. **Stop** lets in-flight file operations finish and stops pending work. Completed items stay in place.
+
+## Quick share
+
+Select one or more files and choose **Quick share** from the toolbar or menu. Compress a folder to ZIP first.
+
+- **System sharing** opens the Android share sheet for Quick Share and other apps, the Apple share sheet for AirDrop, or Windows sharing. Availability depends on the device and installed software.
+- **Bluetooth transfer** hands files to the Android Bluetooth activity, macOS Bluetooth File Exchange, or a supported Linux tool such as Blueman when present. Windows opens its Bluetooth wizard, where you choose the recipient and file. iOS uses AirDrop for nearby transfers. Android Bluetooth staging copies are kept in the app cache and cleaned up on later sends after a day.
+- **Share by QR code** starts a read-only download page on a private IPv4 address. Keep the sender open and scan the code from a device on the same trusted Wi-Fi network. Anyone who obtains the link and can reach this address can download the selected files over unencrypted HTTP. The link expires after ten minutes. Closing the dialog or selecting **Stop sharing** shuts down the server, including active downloads. You may need to allow local network access.
+
+## Network locations
+
+Open **Network locations** from the sidebar or menu. Enter the full WebDAV folder URL, including the path to your account’s files. Use HTTPS for username and password authentication. Servers using two-factor login may require an app password. Anonymous HTTP is supported where the OS allows it. Filemate saves only the folder address if you enable **Remember this address**. Credentials are held in memory for the connection and its clipboard.
+
+Browse folders, download individual files or use the clipboard in both directions. An account needs write permissions for uploads and moves. On desktop, **Open a mounted drive** uses the OS picker for already-connected SMB shares and NAS folders.
 
 ## Android USB on macOS
 
@@ -39,7 +59,11 @@ The screenshot shows the browser with a simulated phone. Switch tabs to use eith
 
 Filemate reads the local ADB server on `127.0.0.1:5037`. It updates the view when the phone authorizes the Mac or disconnects. If multiple devices are available, choose one under **Android files**. MTP and ADB list their own devices independently.
 
-Open a local destination folder first. In the Android browser, navigate folders, filter by filename and use the download icon to copy an individual file to that folder. The footer shows where it will go. Copies keep both files when a name is taken. Phone access is read-only.
+Open a local folder first. In the Android browser, use the download icon to copy a file there, or select files and folders with the circles beside their names. Choose **Copy** or **Cut**, then **Paste on Mac**, or navigate on the phone and choose **Paste here**. To upload, copy or cut local items first, open the phone and paste in the destination folder.
+
+Moves within a phone use its own move operation. Some devices do not support it. ADB uploads use the sync protocol, with scoped shell v2 operations for publishing, creating folders, moving and removing individual items. Both transports respect the phone’s access restrictions.
+
+When cutting between a local folder and an Android or network location, Filemate reads the transferred data back and checks the contents before retiring the original. Local originals go to Trash. Remote originals are removed from their source after verification and are not in Filemate’s Trash. Keep backups. A failed or interrupted operation can leave partial uploads or both copies. Copying within a remote location uses local temporary storage.
 
 A charging-only cable or USB mode may leave the phone invisible to macOS. If storage is locked or another app holds the MTP session, unlock the phone, close the other app and use **Try again**. Some cameras use the same USB interface as MTP and can appear as USB devices.
 
@@ -54,7 +78,7 @@ A charging-only cable or USB mode may leave the phone invisible to macOS. If sto
 
 **Recent** shows modification times. Home counts, file sizes and category totals reflect the current scan. Recursive scans start at 5,000 entries and skip symbolic links. Enable **Show hidden files** in Settings to include dotfiles. Refresh after external changes. Filesystem permissions still apply.
 
-Copying works between libraries. Moves use the filesystem’s rename operation. If a drive boundary prevents a move, copy first and verify the destination before deleting the original. ZIP extraction rejects links, unsafe paths, more than 10,000 entries and declared output over 2 GiB.
+ZIP extraction rejects links, unsafe paths, more than 10,000 entries and declared output over 2 GiB.
 
 ## Desktop shortcuts
 

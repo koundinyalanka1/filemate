@@ -193,7 +193,7 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
   final searchFocus = FocusNode();
   TransferProgress? task;
   bool get network => hub.server != null;
-  String get localName => Platform.isMacOS ? 'Mac' : 'device';
+  String get localName => !network || Platform.isMacOS ? 'Mac' : 'device';
   Browser? get model => widget.model;
   bool get volumeList => mtp && path.isEmpty;
 
@@ -864,7 +864,7 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
               SizedBox(
                 width: 85,
                 child: Text(
-                  entry.folder && !(mtp && path.isEmpty)
+                  entry.size < 0 || (entry.folder && !(mtp && path.isEmpty))
                       ? ''
                       : bytes(entry.size),
                   textAlign: TextAlign.right,

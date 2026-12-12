@@ -361,21 +361,6 @@ extension _Actions on _WorkspaceState {
     }, refresh: false);
   }
 
-  Future<void> share(List<Item> items) async {
-    final box = context.findRenderObject()! as RenderBox;
-    await perform(() async {
-      for (final item in items) {
-        b.fs.entity(item.path);
-      }
-      await SharePlus.instance.share(
-        ShareParams(
-          files: items.map((e) => XFile(e.path)).toList(),
-          sharePositionOrigin: box.localToGlobal(Offset.zero) & box.size,
-        ),
-      );
-    }, refresh: false);
-  }
-
   Future<void> export(Item file) async {
     await perform(() async {
       final dest = await getSaveLocation(suggestedName: file.name);
@@ -588,8 +573,8 @@ extension _Actions on _WorkspaceState {
         option('copy', 'Copy', LucideIcons.copy),
         option('cut', 'Cut', LucideIcons.scissors),
         option('zip', 'Compress to ZIP', LucideIcons.fileArchive),
-        if (mobile && items.every((e) => !e.folder))
-          option('share', 'Share', LucideIcons.share2),
+        if (items.every((e) => !e.folder))
+          option('share', 'Quick share', LucideIcons.share2),
         if (!mobile && single && !it.folder)
           option('export', 'Save a copy', LucideIcons.download),
       ] else

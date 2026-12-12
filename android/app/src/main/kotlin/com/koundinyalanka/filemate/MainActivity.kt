@@ -1,6 +1,9 @@
 package com.koundinyalanka.filemate
 
 import android.Manifest
+import android.content.ClipData
+import androidx.core.content.FileProvider
+import java.io.File
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -11,11 +14,45 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
+class BluetoothFileProvider : FileProvider()
+
 class MainActivity : FlutterActivity() {
     private var pending: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        MethodChannel(engine.dartExecutor.binaryMessenger, "filemate/bluetooth")
+            .setMethodCallHandler { call, result ->
+                try {
+                    val files = call.argument<List<String>>("paths").orEmpty()
+                    val single = files.size == 1
+                    val action = if (single) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE
+                    val intent = Intent(action).apply {
+                        type = "*/*"
+                        setPackage("com.android.bluetooth")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    when {
+                        files.isEmpty() -> result.success(false)
+                        call.method == "available" -> result.success(intent.resolveActivity(packageManager) != null)
+                        call.method == "send" -> {
+                            val uris = ArrayList(files.map {
+                                FileProvider.getUriForFile(this, "$packageName.bluetooth.files", File(it))
+                            })
+                            intent.clipData = ClipData.newUri(contentResolver, "Filemate", uris.first()).apply {
+                                uris.drop(1).forEach { addItem(ClipData.Item(it)) }
+                            }
+                            if (single) intent.putExtra(Intent.EXTRA_STREAM, uris.first())
+                            else intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                            startActivity(intent)
+                            result.success(true)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (e: Exception) {
+                    result.error("bluetooth", "Bluetooth sharing is unavailable. Try the Android share sheet.", null)
+                }
+            }
         MethodChannel(engine.dartExecutor.binaryMessenger, "filemate/storage")
             .setMethodCallHandler { call, result ->
                 when {

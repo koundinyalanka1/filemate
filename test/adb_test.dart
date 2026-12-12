@@ -132,6 +132,70 @@ void main() {
       throwsA(isA<Problem>()),
     );
   });
+  test('ADB uploads use bounded binary frames and publish after the device acknowledges', () async {
+    final listener = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final dir = await Directory.systemTemp.createTemp('fm-send');
+    addTearDown(() async {
+      await listener.close();
+      await dir.delete(recursive: true);
+    });
+    final input = Uint8List.fromList(List.generate(142301, (i) => i % 251));
+    final source = await File(p.join(dir.path, 'data.bin')).writeAsBytes(input);
+    final client = Adb(port: listener.port);
+    final upload = client.upload(ready, null, 'data.bin', source);
+    final sockets = StreamIterator(listener);
+    var temp = '';
+    for (final sending in [true, false]) {
+      expect(await sockets.moveNext(), isTrue);
+      final socket = sockets.current;
+      final bytes = StreamIterator(socket.expand((e) => e));
+      Future<Uint8List> take(int count) async {
+        final data = Uint8List(count);
+        for (int i = 0; i < count; i++) {
+          if (!await bytes.moveNext()) throw StateError('Unexpected end');
+          data[i] = bytes.current;
+        }
+        return data;
+      }
+
+      Future<String> message() async => utf8.decode(
+        await take(int.parse(ascii.decode(await take(4)), radix: 16)),
+      );
+      Future<int> length() async =>
+          ByteData.sublistView(await take(4)).getUint32(0, Endian.little);
+      expect(await message(), 'host:transport-id:15');
+      socket.add(ok);
+      if (sending) {
+        expect(await message(), 'sync:');
+        socket.add(ok);
+        expect(ascii.decode(await take(4)), 'SEND');
+        final path = utf8.decode(await take(await length()));
+        expect(path, matches(r'^/sdcard/\.filemate-[0-9a-f]+\.part,33188$'));
+        temp = path.split(',').first;
+        final received = BytesBuilder();
+        while (true) {
+          final type = ascii.decode(await take(4));
+          final n = await length();
+          if (type == 'DONE') break;
+          expect(type, 'DATA');
+          expect(n, lessThanOrEqualTo(65536));
+          received.add(await take(n));
+        }
+        expect(received.takeBytes(), input);
+        socket.add([...ok, ...word(0)]);
+      } else {
+        expect(
+          await message(),
+          "shell,v2,raw:test ! -e '/sdcard/data.bin' && mv -n '$temp' '/sdcard/data.bin' && test ! -e '$temp'",
+        );
+        socket.add([...ok, 3, ...word(1), 0]);
+      }
+      await socket.flush();
+      socket.destroy();
+    }
+    expect((await upload).size, input.length);
+    await sockets.cancel();
+  });
   for (final modern in [false, true]) {
     test(
       'list shared storage via ${modern ? "LIS2" : "LIST"} and copy to Mac',

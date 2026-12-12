@@ -165,6 +165,13 @@ void main() {
       await tester.longPress(find.text('notes.txt'));
       await settle();
       expect(find.text('1 selected'), findsOneWidget);
+      if (size.width == 1240) {
+        await tester.tap(find.byTooltip('Quick share'));
+        await settle();
+        expect(find.text('Share by QR code'), findsOneWidget);
+        await tester.tap(find.byTooltip('Close'));
+        await settle();
+      }
       await tester.tap(find.byTooltip('Copy'));
       await settle();
       expect(model.clip.length, 1);
@@ -222,6 +229,26 @@ void main() {
       await tester.tap(find.byTooltip('Switch theme'));
       await settle();
       expect(model.dark, true);
+      if (size.width == 1240) {
+        await tester.tap(find.text('Network locations'));
+        await settle();
+        expect(find.text('Connect with WebDAV'), findsOneWidget);
+        await tester.enterText(
+          find
+              .descendant(
+                of: find.byType(AlertDialog),
+                matching: find.byType(TextField),
+              )
+              .first,
+          'http://alice:secret@example.org/',
+        );
+        await tester.tap(find.text('Connect'));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.textContaining('without credentials'), findsOneWidget);
+        expect(model.preferences.getStringList('webdav.locations'), isNull);
+        await tester.tap(find.text('Cancel'));
+        await settle();
+      }
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }

@@ -10,6 +10,36 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 
+    let bluetooth = FlutterMethodChannel(
+      name: "filemate/bluetooth",
+      binaryMessenger: flutterViewController.engine.binaryMessenger)
+    bluetooth.setMethodCallHandler { call, result in
+      let workspace = NSWorkspace.shared
+      let app = workspace.urlForApplication(withBundleIdentifier: "com.apple.BluetoothFileExchange")
+      if call.method == "available" {
+        result(app != nil)
+        return
+      }
+      guard call.method == "send",
+        let app = app,
+        let values = call.arguments as? [String: Any],
+        let paths = values["paths"] as? [String],
+        !paths.isEmpty else {
+        result(FlutterError(code: "bluetooth", message: "Bluetooth File Exchange is unavailable.", details: nil))
+        return
+      }
+      let urls = paths.map { URL(fileURLWithPath: $0) }
+      workspace.open(urls, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+        DispatchQueue.main.async {
+          if let error = error {
+            result(FlutterError(code: "bluetooth", message: error.localizedDescription, details: nil))
+          } else {
+            result(true)
+          }
+        }
+      }
+    }
+
     super.awakeFromNib()
   }
 }

@@ -739,6 +739,9 @@ extension _Views on _WorkspaceState {
         else ...[
           tool(LucideIcons.copy, 'Copy', () => copy(false)),
           tool(LucideIcons.scissors, 'Cut', () => copy(true)),
+          if (b.picked.every((e) => !e.folder) &&
+              MediaQuery.sizeOf(context).width >= 380)
+            tool(LucideIcons.share2, 'Quick share', () => share(b.picked)),
           if (!phone)
             tool(LucideIcons.star, 'Toggle star', () => b.toggleStar(b.picked)),
         ],
