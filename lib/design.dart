@@ -350,7 +350,8 @@ class _TileArt extends StatelessWidget {
 class FileArt extends StatelessWidget {
   final Item file;
   final double size;
-  const FileArt(this.file, {this.size = 38, super.key});
+  final bool thumbnail;
+  const FileArt(this.file, {this.size = 38, this.thumbnail = true, super.key});
   @override
   Widget build(BuildContext context) {
     if (file.folder) {
@@ -375,7 +376,8 @@ class FileArt extends StatelessWidget {
       ),
       child: Icon(icon, color: color, size: size * .56),
     );
-    if (file.kind != Kind.image ||
+    if (!thumbnail ||
+        file.kind != Kind.image ||
         file.trashed ||
         file.size > 32 * 1024 * 1024) {
       return fallback;

@@ -15,6 +15,10 @@ import 'package:url_launcher/url_launcher.dart';
 import 'browser.dart';
 import 'design.dart';
 import 'library.dart';
+import 'usb/adb.dart';
+import 'usb/android_browser.dart';
+import 'usb/devices.dart';
+import 'usb/mtp.dart';
 
 part 'actions.dart';
 part 'views.dart';
@@ -124,6 +128,43 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   final focus = FocusNode();
   final workspaceFocus = FocusNode(debugLabel: "File list");
   Timer? timer;
+  final devices = Platform.isMacOS ? DeviceHub(Mtp(), const Adb()) : null;
+  bool connected = false;
+  bool showingPhone = false;
+
+  void deviceChanged() {
+    final attached = devices!.attached;
+    if (attached == connected || !mounted) return;
+    setState(() => connected = attached);
+    if (showingPhone || ModalRoute.of(context)?.isCurrent != true) return;
+    if (attached) {
+      toast('USB device detected', action: 'Browse', undo: openPhone);
+    } else {
+      toast('USB device disconnected');
+    }
+  }
+
+  Future<void> openPhone() async {
+    if (!mounted || devices == null || showingPhone || b.busy) return;
+    if (scaffold.currentState?.isDrawerOpen ?? false) Navigator.pop(context);
+    showingPhone = true;
+    ScaffoldMessenger.of(context).clearSnackBars();
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => AndroidBrowser(
+          hub: devices!,
+          library: b.fs,
+          destination: b.destination,
+          showHidden: b.hidden,
+        ),
+      );
+    } finally {
+      showingPhone = false;
+      if (mounted) b.refresh();
+    }
+  }
+
   bool searching = false;
   bool get wide => MediaQuery.sizeOf(context).width >= 930;
   bool get phone => MediaQuery.sizeOf(context).width < 630;
@@ -139,6 +180,9 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    devices
+      ?..addListener(deviceChanged)
+      ..start();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) b.refresh();
     });
@@ -146,12 +190,16 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && !b.busy) b.refresh();
+    if (state == AppLifecycleState.resumed) {
+      devices?.refresh();
+      if (!b.busy && !showingPhone) b.refresh();
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    devices?.dispose();
     timer?.cancel();
     search.dispose();
     focus.dispose();

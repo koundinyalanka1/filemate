@@ -113,6 +113,13 @@ extension _Views on _WorkspaceState {
                     () => go(view),
                     active: b.place == view,
                   ),
+                if (devices != null)
+                  item(
+                    LucideIcons.smartphone,
+                    connected ? 'Android connected' : 'Android USB',
+                    openPhone,
+                    color: connected ? jade : null,
+                  ),
                 caption('CATEGORIES'),
                 for (final view in categories)
                   item(
