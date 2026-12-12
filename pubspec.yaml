@@ -12,6 +12,7 @@ dependencies:
   qr: ^3.0.2
   xml: ^6.6.1
   ffi: ^2.2.0
+  crypto: ^3.0.8
   path_provider: ^2.1.5
   shared_preferences: ^2.5.3
   file_selector: ^1.0.4

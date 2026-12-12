@@ -56,6 +56,15 @@ class MainActivity : FlutterActivity() {
         MethodChannel(engine.dartExecutor.binaryMessenger, "filemate/storage")
             .setMethodCallHandler { call, result ->
                 when {
+                    call.method == "capacity" -> {
+                        val path = call.arguments as? String
+                        result.success(path?.let {
+                            runCatching {
+                                val volume = android.os.StatFs(it)
+                                listOf(volume.totalBytes, volume.availableBytes)
+                            }.getOrNull()
+                        })
+                    }
                     call.method != "sharedStorage" -> result.notImplemented()
                     pending != null -> result.error("busy", "Request already open", null)
                     hasAccess() -> result.success(sharedRoot())

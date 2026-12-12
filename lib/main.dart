@@ -17,6 +17,7 @@ import 'browser.dart';
 import 'design.dart';
 import 'discovery.dart';
 import 'peer.dart';
+import 'storage_view.dart';
 import 'library.dart';
 import 'usb/adb.dart';
 import 'usb/android_browser.dart';

@@ -1,6 +1,7 @@
 #include "my_application.h"
 
 #include <flutter_linux/flutter_linux.h>
+#include <sys/statvfs.h>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -10,6 +11,24 @@ struct _MyApplication {
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
+
+static void storage_call(FlMethodChannel*, FlMethodCall* call, gpointer) {
+  FlValue* path = fl_method_call_get_args(call);
+  if (g_strcmp0(fl_method_call_get_name(call), "capacity") != 0 ||
+      fl_value_get_type(path) != FL_VALUE_TYPE_STRING) {
+    fl_method_call_respond_not_implemented(call, nullptr);
+    return;
+  }
+  struct statvfs info {};
+  if (statvfs(fl_value_get_string(path), &info) != 0) {
+    fl_method_call_respond_success(call, nullptr, nullptr);
+    return;
+  }
+  g_autoptr(FlValue) values = fl_value_new_list();
+  fl_value_append_take(values, fl_value_new_int(info.f_blocks * info.f_frsize));
+  fl_value_append_take(values, fl_value_new_int(info.f_bavail * info.f_frsize));
+  fl_method_call_respond_success(call, values, nullptr);
+}
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
@@ -62,6 +81,12 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  g_autoptr(FlMethodChannel) storage = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "filemate/storage", FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(storage, storage_call, nullptr, nullptr);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

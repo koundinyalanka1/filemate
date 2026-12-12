@@ -220,13 +220,14 @@ class _FolderPainter extends CustomPainter {
 
 class CategoryCard extends StatelessWidget {
   final Place place;
-  final int count;
+  final List<Item> files;
   final VoidCallback open;
-  const CategoryCard(this.place, this.count, this.open, {super.key});
+  const CategoryCard(this.place, this.files, this.open, {super.key});
   @override
   Widget build(BuildContext context) {
     final i = categories.indexOf(place);
     final color = colors[i];
+    final size = bytes(files.fold<int>(0, (n, f) => n + f.size));
     final bg = Color.alphaBlend(
       color.withValues(alpha: context.night ? .16 : .095),
       context.page,
@@ -262,11 +263,12 @@ class CategoryCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 5),
-                      Text(
-                        amount(count),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: face(12.5, color: fg),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          compact ? size : '${amount(files.length)} · $size',
+                          style: face(12.5, color: fg),
+                        ),
                       ),
                     ],
                   ),

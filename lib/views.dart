@@ -20,6 +20,22 @@ const icons = [
 ];
 
 extension _Views on _WorkspaceState {
+  Future<void> storage() async {
+    if (b.busy) return;
+    if (scaffold.currentState?.isDrawerOpen ?? false) Navigator.pop(context);
+    final trash = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => StorageDashboard(b),
+    );
+    if (!mounted) return;
+    if (trash == true) {
+      go(Place.trash);
+    } else {
+      await b.refresh();
+    }
+  }
+
   Widget sidebar() {
     Widget item(
       IconData icon,
@@ -113,6 +129,7 @@ extension _Views on _WorkspaceState {
                     () => go(view),
                     active: b.place == view,
                   ),
+                item(LucideIcons.chartPie, 'Storage & cleanup', storage),
                 if (devices != null)
                   item(
                     LucideIcons.smartphone,
@@ -214,7 +231,7 @@ extension _Views on _WorkspaceState {
           ),
           const SizedBox(height: 10),
           Text(
-            '${bytes(total)} in ${amount(b.indexed.length)}',
+            '${bytes(total)} in ${amount(b.indexed.length)} indexed',
             style: face(12, color: context.muted),
           ),
           if (!Platform.isIOS) ...[
@@ -536,7 +553,7 @@ extension _Views on _WorkspaceState {
               height: phone ? 84 : 100,
               child: CategoryCard(
                 view,
-                b.indexed.where((it) => view.accepts(it.kind)).length,
+                b.indexed.where((it) => view.accepts(it.kind)).toList(),
                 () => go(view),
               ),
             ),
@@ -564,6 +581,13 @@ extension _Views on _WorkspaceState {
               overflow: TextOverflow.ellipsis,
             ),
           ),
+          if (b.home && !wide)
+            tool(
+              LucideIcons.chartPie,
+              'Storage & cleanup',
+              storage,
+              color: context.primary,
+            ),
           if (b.canWrite)
             PopupMenuButton<String>(
               tooltip: 'New item',
