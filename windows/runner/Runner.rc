@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.koundinyalanka" "\0"
-            VALUE "FileDescription", "filemate" "\0"
+            VALUE "FileDescription", "Filemate" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "filemate" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.koundinyalanka. All rights reserved." "\0"
             VALUE "OriginalFilename", "filemate.exe" "\0"
-            VALUE "ProductName", "filemate" "\0"
+            VALUE "ProductName", "Filemate" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

@@ -29,3 +29,4 @@ flutter:
         - asset: assets/Inter.ttf
   assets:
     - assets/Inter-OFL.txt
+    - assets/icon.png
