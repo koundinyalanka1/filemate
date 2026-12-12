@@ -35,12 +35,36 @@ Local copies use up to three concurrent native file copies in a background worke
 Select one or more files and choose **Quick share** from the toolbar or menu. Compress a folder to ZIP first.
 
 - **System sharing** opens the Android share sheet for Quick Share and other apps, the Apple share sheet for AirDrop, or Windows sharing. Availability depends on the device and installed software.
+- **Nearby devices** offers the selected files to another Filemate user on your local network. The recipient pairs with an eight-digit code. See [Nearby on Wi-Fi](#nearby-on-wi-fi).
 - **Bluetooth transfer** hands files to the Android Bluetooth activity, macOS Bluetooth File Exchange, or a supported Linux tool such as Blueman when present. Windows opens its Bluetooth wizard, where you choose the recipient and file. iOS uses AirDrop for nearby transfers. Android Bluetooth staging copies are kept in the app cache and cleaned up on later sends after a day.
 - **Share by QR code** starts a read-only download page on a private IPv4 address. Keep the sender open and scan the code from a device on the same trusted Wi-Fi network. Anyone who obtains the link and can reach this address can download the selected files over unencrypted HTTP. The link expires after ten minutes. Closing the dialog or selecting **Stop sharing** shuts down the server, including active downloads. You may need to allow local network access.
 
 ## Network locations
 
-Open **Network locations** from the sidebar or menu. Enter the full WebDAV folder URL, including the path to your account’s files. Use HTTPS for username and password authentication. Servers using two-factor login may require an app password. Anonymous HTTP is supported where the OS allows it. Filemate saves only the folder address if you enable **Remember this address**. Credentials are held in memory for the connection and its clipboard.
+### Nearby on Wi-Fi
+
+Open **Network locations** from the sidebar or menu. **Nearby on Wi-Fi** listens for file services advertised on the local network while this window is open. Choose a host to connect. Use refresh after switching networks.
+
+| What appears | How to connect |
+| --- | --- |
+| Filemate | On the sender, select files and choose **Quick share → Nearby devices**. On the receiver, select the sender, compare the displayed address and enter the eight-digit code. Download a file or select several and copy them to a local folder. |
+| WebDAV or WebDAV · TLS | Select a host to fill in the folder URL. Review the server and path, add credentials if needed and choose **Connect**. |
+| SMB | Check the address before choosing **Open**. Your system file manager may send saved credentials. If your device has no SMB handler, use **Copy address** with a compatible app. |
+
+<p align="center">
+  <img src="docs/nearby.png" width="295" alt="Network locations showing nearby Filemate, WebDAV and SMB services">
+  <img src="docs/pair.png" width="295" alt="Filemate receiver asking for the code on the sender's screen">
+</p>
+
+These screenshots use simulated services in a narrow desktop window.
+
+**Use a trusted network.** Filemate advertises the sender’s service name and endpoint. The code, download link and filenames stay out of the advertisement. The code works once, and five incorrect attempts disable pairing for that share. Filemate uses unencrypted HTTP for this transfer, so someone monitoring network traffic could see the code or files. Only the selected files are available for download. Keep the sender open. **Stop sharing** or closing the window ends active downloads, and the share expires after ten minutes.
+
+**If a device is missing**, check that both devices are on the same local network, allow local network access and enable file sharing on the host. Discovery uses Bonjour (mDNS/DNS-SD) for Filemate, WebDAV and SMB on private or link-local IPv4 addresses. Linux requires Avahi for discovery. Guest Wi-Fi, client isolation, VPNs and firewalls can block discovery or direct connections. Hosts that do not advertise a supported service will not appear. Try a QR link, a mounted drive or a manual WebDAV address.
+
+### Manual WebDAV connection
+
+Enter the full WebDAV folder URL, including the path to your account’s files. Use HTTPS for username and password authentication. Servers using two-factor login may require an app password. Anonymous HTTP is supported where the OS allows it. Filemate saves only the folder address if you enable **Remember this address**. Credentials are held in memory for the connection and its clipboard.
 
 Browse folders, download individual files or use the clipboard in both directions. An account needs write permissions for uploads and moves. On desktop, **Open a mounted drive** uses the OS picker for already-connected SMB shares and NAS folders.
 
@@ -127,6 +151,7 @@ These are development builds. The Android APK uses debug signing. The iOS artifa
 - [Filesystem and Trash](lib/library.dart) implement path checks, staged copies, editing and recovery.
 - [ZIP handling](lib/archives.dart) creates and extracts archives.
 - [Browser state](lib/browser.dart) handles navigation, indexing, sorting and background jobs.
+- [Discovery](lib/discovery.dart) listens for local file services. The [sender](lib/nearby.dart) and [receiver](lib/peer.dart) handle temporary shares.
 - [Views](lib/views.dart), [actions](lib/actions.dart) and [design](lib/design.dart) implement the responsive interface.
 - [Tests](test) use temporary directories for real file operations and cover phone, tablet and desktop layouts.
 
