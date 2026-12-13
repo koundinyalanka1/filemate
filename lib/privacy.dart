@@ -161,9 +161,6 @@ class _Gate extends StatefulWidget {
 
 class _GateState extends State<_Gate> with WidgetsBindingObserver {
   late bool locked = widget.prefs.getBool('appLock') == true;
-  final secret = TextEditingController();
-  bool busy = false;
-  String? error;
   @override
   void initState() {
     super.initState();
@@ -173,7 +170,7 @@ class _GateState extends State<_Gate> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    secret.dispose();
+
     super.dispose();
   }
 
@@ -192,6 +189,46 @@ class _GateState extends State<_Gate> with WidgetsBindingObserver {
     }
   }
 
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      ExcludeFocus(
+        excluding: locked,
+        child: Offstage(offstage: locked, child: widget.child),
+      ),
+      if (locked)
+        HeroControllerScope.none(
+          child: Navigator(
+            onGenerateRoute: (_) => MaterialPageRoute<void>(
+              builder: (_) => _UnlockPanel(widget.prefs, () {
+                if (mounted) setState(() => locked = false);
+              }),
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
+class _UnlockPanel extends StatefulWidget {
+  final SharedPreferences prefs;
+  final VoidCallback onUnlocked;
+  const _UnlockPanel(this.prefs, this.onUnlocked);
+  @override
+  State<_UnlockPanel> createState() => _UnlockPanelState();
+}
+
+class _UnlockPanelState extends State<_UnlockPanel> {
+  @override
+  void dispose() {
+    secret.dispose();
+    super.dispose();
+  }
+
+  final secret = TextEditingController();
+  bool busy = false;
+  String? error;
   Future<void> unlock(bool bio) async {
     if (busy) return;
     setState(() {
@@ -207,7 +244,7 @@ class _GateState extends State<_Gate> with WidgetsBindingObserver {
       }
       if (mounted) {
         secret.clear();
-        setState(() => locked = false);
+        widget.onUnlocked();
       }
     } catch (_) {
       if (mounted) {
@@ -219,60 +256,50 @@ class _GateState extends State<_Gate> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      ExcludeFocus(
-        excluding: locked,
-        child: Offstage(offstage: locked, child: widget.child),
-      ),
-      if (locked)
-        Material(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 350),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Icon(LucideIcons.lock, size: 36, color: context.primary),
-                    const SizedBox(height: 18),
-                    Text(
-                      'Filemate is locked',
-                      textAlign: TextAlign.center,
-                      style: face(24, weight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 24),
-                    TextField(
-                      controller: secret,
-                      obscureText: true,
-                      enableInteractiveSelection: false,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      decoration: InputDecoration(
-                        labelText: 'Vault password',
-                        errorText: error,
-                      ),
-                      onSubmitted: (_) => unlock(false),
-                    ),
-                    const SizedBox(height: 20),
-                    FilledButton(
-                      onPressed: busy ? null : () => unlock(false),
-                      child: Text(busy ? 'Checking…' : 'Unlock'),
-                    ),
-                    if (widget.prefs.getBool('biometrics') == true)
-                      TextButton(
-                        onPressed: busy ? null : () => unlock(true),
-                        child: const Text('Use device authentication'),
-                      ),
-                  ],
-                ),
+  Widget build(BuildContext context) => Material(
+    child: Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 350),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Icon(LucideIcons.lock, size: 36, color: context.primary),
+              const SizedBox(height: 18),
+              Text(
+                'Filemate is locked',
+                textAlign: TextAlign.center,
+                style: face(24, weight: FontWeight.bold),
               ),
-            ),
+              const SizedBox(height: 24),
+              TextField(
+                controller: secret,
+                obscureText: true,
+                enableInteractiveSelection: false,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: InputDecoration(
+                  labelText: 'Vault password',
+                  errorText: error,
+                ),
+                onSubmitted: (_) => unlock(false),
+              ),
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: busy ? null : () => unlock(false),
+                child: Text(busy ? 'Checking…' : 'Unlock'),
+              ),
+              if (widget.prefs.getBool('biometrics') == true)
+                TextButton(
+                  onPressed: busy ? null : () => unlock(true),
+                  child: const Text('Use device authentication'),
+                ),
+            ],
           ),
         ),
-    ],
+      ),
+    ),
   );
 }

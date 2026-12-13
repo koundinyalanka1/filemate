@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 
 import 'package:archive/archive_io.dart';
 import 'package:filemate/archives.dart';
@@ -29,6 +30,18 @@ void main() {
     final out = fs.extract(zip, password: 'long passphrase');
     expect(fs.readText(p.join(out, 'Notes', 'memo')), 'secret');
   });
+  if (Platform.isLinux) {
+    test('7z reads native archive data into the checked library', () {
+      const fixture =
+          'N3q8ryccAAOFqT+iEAAAAAAAAABIAAAAAAAAAF4oc1wANBlJ7o3pysLf///dEgAAAQQGAAEJEAAHCwEAASMDAQEFXQAAgAAMBgAICgFgyYaaAAAFAREXAHIAZQBhAGQAbQBlAC4AdAB4AHQAAAAVBgEAIICkgQAA';
+      final file = File(fs.create(fs.root, 'example.7z'))
+        ..writeAsBytesSync(base64Decode(fixture));
+      expect(
+        fs.readText(p.join(fs.extract(file.path), 'readme.txt')),
+        'hello!',
+      );
+    });
+  }
   test('TAR extraction and word-processing text preview', () {
     final a = Archive()
       ..addFile(

@@ -2,6 +2,7 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:ffi/ffi.dart';
+import 'package:path/path.dart' as p;
 
 import 'library.dart';
 
@@ -12,10 +13,18 @@ void unpackNative(String path, String Function(String, bool) target) {
   final DynamicLibrary lib;
   try {
     lib = DynamicLibrary.open(
-      Platform.isMacOS || Platform.isIOS
+      Platform.isMacOS
           ? '/usr/lib/libarchive.2.dylib'
           : Platform.isWindows
-          ? 'archive.dll'
+          ? p.join(p.dirname(Platform.resolvedExecutable), 'archive.dll')
+          : Platform.isIOS
+          ? p.join(
+              p.dirname(Platform.resolvedExecutable),
+              'Frameworks',
+              'libarchive.dylib',
+            )
+          : Platform.isAndroid
+          ? 'libarchive.so'
           : 'libarchive.so.13',
     );
   } on ArgumentError {
