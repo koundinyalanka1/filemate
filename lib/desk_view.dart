@@ -92,6 +92,17 @@ class _DeskState extends State<_Desk> {
           context: context,
           builder: (_) => _Locations(widget.model.preferences),
         );
+        if (result == 'icloud' && mounted) {
+          final files = await openFiles();
+          for (final file in files) {
+            await widget.model.fs.importItem(
+              file.path,
+              widget.model.destination,
+            );
+          }
+          changed();
+          return;
+        }
         if (result == 'mounted' && mounted) {
           await connect(pane, 'folder');
           return;

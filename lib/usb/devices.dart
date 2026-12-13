@@ -139,6 +139,8 @@ abstract interface class PhoneWriter implements PhoneFiles {
   Future<void> move(Device device, Entry entry, Entry? parent);
 }
 
+abstract interface class CopyOnly implements PhoneWriter {}
+
 class PhoneClip {
   final PhoneFiles source;
   final Device device;

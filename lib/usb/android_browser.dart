@@ -194,6 +194,7 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
   TransferProgress? task;
   bool get network => hub.server != null;
   bool get readOnly => network && hub.source(mode) is! PhoneWriter;
+  bool get copyOnly => hub.source(mode) is CopyOnly;
   String get localName => !network || Platform.isMacOS ? 'Mac' : 'device';
   Browser? get model => widget.model;
   bool get volumeList => mtp && path.isEmpty;
@@ -206,7 +207,11 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
   }
 
   void remember(bool cut) {
-    if (!ready || busy || selected.isEmpty || volumeList || cut && readOnly) {
+    if (!ready ||
+        busy ||
+        selected.isEmpty ||
+        volumeList ||
+        cut && (readOnly || copyOnly)) {
       return;
     }
     final clip = PhoneClip(
@@ -232,6 +237,7 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
         busy ||
         loading ||
         local && b.remote?.source != hub.source(mode) ||
+        copyOnly && b.moving ||
         !local && (volumeList || readOnly)) {
       return;
     }
@@ -328,7 +334,7 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
               () => setState(() => selected.addAll(rows.map((e) => e.id))),
             ),
             tool(LucideIcons.copy, 'Copy', () => remember(false)),
-            if (!readOnly)
+            if (!readOnly && !copyOnly)
               tool(LucideIcons.scissors, 'Cut', () => remember(true)),
           ] else if (compatible) ...[
             if (incoming != null)
@@ -345,7 +351,9 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
                 ),
             if (!readOnly)
               TextButton(
-                onPressed: volumeList ? null : () => paste(),
+                onPressed: volumeList || copyOnly && b.moving
+                    ? null
+                    : () => paste(),
                 child: const Text('Paste here'),
               ),
           ],

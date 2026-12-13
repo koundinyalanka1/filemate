@@ -187,7 +187,7 @@ extension _Sharing on _WorkspaceState {
                     LucideIcons.radio,
                     accent,
                     'Nearby devices',
-                    'Appear in Filemate on the same Wi-Fi for up to 10 minutes. Pair with a code. Use trusted networks only, as transfers are unencrypted.',
+                    'Appear in Filemate on the same Wi-Fi for up to 10 minutes. Pair with a QR code or an eight-digit code for an encrypted transfer.',
                   ),
                   choice(
                     'link',
@@ -237,42 +237,106 @@ extension _Sharing on _WorkspaceState {
           await _sendBluetooth(paths);
         case 'nearby':
         case 'link':
-          final addresses = await localAddresses();
-          if (addresses.isEmpty) {
-            throw const Problem('Connect to a private Wi-Fi network first.');
-          }
-          if (!mounted) return;
-          final selected = addresses.length == 1
-              ? addresses.single
-              : await showDialog<InternetAddress>(
-                  context: context,
-                  builder: (ctx) => SimpleDialog(
-                    title: const Text('Choose a local address'),
-                    children: [
-                      for (final address in addresses)
-                        SimpleDialogOption(
-                          onPressed: () => Navigator.pop(ctx, address),
-                          child: Text(address.address),
-                        ),
-                    ],
-                  ),
-                );
-          if (selected == null || !mounted) return;
-          final session = await NearbyShare.start(b.fs, paths, selected);
-          final presence = option == 'nearby' ? ShareAnnouncement() : null;
-          try {
-            if (mounted) {
-              await showDialog<void>(
-                context: context,
-                builder: (_) => _ShareCode(session, items.length, presence),
-              );
-            }
-          } finally {
-            await session.close();
-            await presence?.stop();
-          }
+          await nearbySend(paths, option);
       }
     }, refresh: false);
+  }
+
+  Future<void> shareFolder(Item folder) async {
+    if (!await confirm(
+          'Share this folder?',
+          'Allow one paired device to browse and download visible files in “${folder.name}” and its subfolders for ten minutes?',
+          'Share',
+        ) ||
+        !mounted) {
+      return;
+    }
+    await perform(() async {
+      final source = folder.path;
+      final scan = await worker(
+        b.fs,
+        (fs) => fs.list(source, recursive: true, filesOnly: true, limit: 10000),
+      );
+      if (scan.more || scan.skipped > 0) {
+        throw const Problem('Choose a smaller, fully readable folder.');
+      }
+      await nearbySend(
+        scan.items.map((f) => f.path).toList(),
+        'nearby',
+        folder: source,
+      );
+    }, refresh: false);
+  }
+
+  Future<void> sendText() async {
+    if (scaffold.currentState?.isDrawerOpen ?? false) Navigator.pop(context);
+    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    if (!mounted) return;
+    if (text == null || text.isEmpty || text.length > 64000) {
+      toast('Copy some text first (up to 64,000 characters).');
+      return;
+    }
+    if (await confirm(
+          'Share clipboard text?',
+          'Send the current ${text.length} characters to one paired device? Avoid sharing passwords or private codes.',
+          'Share',
+        ) &&
+        mounted) {
+      await perform(
+        () => nearbySend([], 'nearby', clipboard: text),
+        refresh: false,
+      );
+    }
+  }
+
+  Future<void> nearbySend(
+    List<String> paths,
+    String option, {
+    String? folder,
+    String? clipboard,
+  }) async {
+    final addresses = await localAddresses();
+    if (addresses.isEmpty) {
+      throw const Problem('Connect to a private Wi-Fi network first.');
+    }
+    if (!mounted) return;
+    final selected = addresses.length == 1
+        ? addresses.single
+        : await showDialog<InternetAddress>(
+            context: context,
+            builder: (ctx) => SimpleDialog(
+              title: const Text('Choose a local address'),
+              children: [
+                for (final address in addresses)
+                  SimpleDialogOption(
+                    onPressed: () => Navigator.pop(ctx, address),
+                    child: Text(address.address),
+                  ),
+              ],
+            ),
+          );
+    if (selected == null || !mounted) return;
+    final identity = option == 'nearby' ? await Identity.load() : null;
+    final session = await NearbyShare.start(
+      b.fs,
+      paths,
+      selected,
+      identity: identity,
+      folder: folder,
+      clipboard: clipboard,
+    );
+    final presence = option == 'nearby' ? ShareAnnouncement() : null;
+    try {
+      if (mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (_) => _ShareCode(session, paths.length, presence),
+        );
+      }
+    } finally {
+      await session.close();
+      await presence?.stop();
+    }
   }
 }
 
@@ -292,22 +356,27 @@ class _ShareCodeState extends State<_ShareCode> {
     QrCode.fromData(data: url, errorCorrectLevel: QrErrorCorrectLevel.M),
   );
   bool copied = false;
+  late final ticket = invitation(
+    widget.session.url,
+    widget.session.pin!,
+    code!,
+  );
+  late final pairingMatrix = QrImage(
+    QrCode.fromData(data: ticket, errorCorrectLevel: QrErrorCorrectLevel.M),
+  );
   String? code, name;
-  bool failed = false;
 
   Future<void> advertise(ShareAnnouncement presence) async {
     code = widget.session.beginPairing();
     final result = await presence
-        .publish(widget.session.url)
+        .publish(widget.session.url, widget.session.pin)
         .timeout(const Duration(seconds: 12), onTimeout: () => null);
     if (!mounted) return;
     if (result == null) {
-      widget.session.endPairing();
       unawaited(presence.stop());
     }
     setState(() {
-      name = result;
-      failed = result == null;
+      name = result ?? 'Pair by QR code';
     });
   }
 
@@ -339,7 +408,7 @@ class _ShareCodeState extends State<_ShareCode> {
         .difference(DateTime.now())
         .inSeconds;
     final running = remaining > 0 && !widget.session.closed;
-    final nearby = widget.presence != null && !failed;
+    final nearby = widget.presence != null;
     return AlertDialog(
       title: Text(
         !running
@@ -358,7 +427,7 @@ class _ShareCodeState extends State<_ShareCode> {
             children: [
               if (running) ...[
                 Text(
-                  '${amount(widget.count)}  ·  ${remaining ~/ 60}:${(remaining % 60).toString().padLeft(2, '0')} left',
+                  '${widget.count == 0 ? 'Clipboard text' : amount(widget.count)}  ·  ${remaining ~/ 60}:${(remaining % 60).toString().padLeft(2, '0')} left',
                   style: face(13, color: context.muted),
                 ),
                 const SizedBox(height: 16),
@@ -393,9 +462,13 @@ class _ShareCodeState extends State<_ShareCode> {
                   else if (name == null)
                     Text('Starting local discovery…', style: face(14))
                   else ...[
+                    CustomPaint(
+                      size: const Size.square(196),
+                      painter: _QrPainter(pairingMatrix),
+                    ),
                     Text(name!, style: face(17, weight: FontWeight.w700)),
                     Text(
-                      widget.session.url.host,
+                      '${widget.session.url.host} · ${shortKey(widget.session.pin!)}',
                       style: face(13, color: context.muted),
                     ),
                     const SizedBox(height: 12),
@@ -413,21 +486,12 @@ class _ShareCodeState extends State<_ShareCode> {
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      'On the other device, open Network locations → Nearby on Wi-Fi. Choose this sender and enter the code once.',
+                      'In Network locations, scan this QR code or compare the key above and enter your one-time code.',
                       style: face(14),
                       textAlign: TextAlign.center,
                     ),
                   ],
                 ] else ...[
-                  if (failed)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Text(
-                        'Discovery unavailable. Check local network access or use this private link.',
-                        style: face(13, color: context.muted),
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
                   CustomPaint(
                     size: const Size.square(222),
                     painter: _QrPainter(matrix),
@@ -451,14 +515,22 @@ class _ShareCodeState extends State<_ShareCode> {
         ),
       ),
       actions: [
-        if (running && !nearby)
+        if (running && (!nearby || code != null && name != null))
           TextButton.icon(
             onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: url));
+              await Clipboard.setData(
+                ClipboardData(text: nearby ? ticket : url),
+              );
               if (mounted) setState(() => copied = true);
             },
             icon: Icon(copied ? LucideIcons.check : LucideIcons.copy, size: 16),
-            label: Text(copied ? 'Copied' : 'Copy link'),
+            label: Text(
+              copied
+                  ? 'Copied'
+                  : nearby
+                  ? 'Copy pairing link'
+                  : 'Copy link',
+            ),
           ),
         FilledButton(
           onPressed: () => Navigator.pop(context),

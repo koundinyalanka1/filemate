@@ -9,6 +9,10 @@ extension _Network on _WorkspaceState {
       builder: (_) => _Locations(b.preferences),
     );
     if (!mounted || choice == null) return;
+    if (choice == 'icloud') {
+      await importFiles();
+      return;
+    }
     if (choice == 'mounted') {
       await switchFolder();
       return;
@@ -93,15 +97,16 @@ class _LocationsState extends State<_Locations> {
           context: context,
           builder: (_) => _PairDialog(host),
         );
-        if (mounted && peer != null) Navigator.pop(context, peer);
+        if (mounted && peer != null) await receive(peer);
       case ServiceKind.dav:
       case ServiceKind.davs:
         fillAddress(host.uri.toString());
       case ServiceKind.smb:
-        await showDialog<void>(
+        final native = await showDialog<bool>(
           context: context,
           builder: (_) => _OpenSmb(host),
         );
+        if (mounted && native == true) await server('SMB', host.uri.toString());
     }
   }
 
@@ -179,7 +184,18 @@ class _LocationsState extends State<_Locations> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        host.name,
+                                        host.pin != null &&
+                                                (widget.prefs.getStringList(
+                                                          trustedKey,
+                                                        ) ??
+                                                        [])
+                                                    .any(
+                                                      (s) => s.startsWith(
+                                                        host.pin!,
+                                                      ),
+                                                    )
+                                            ? '${host.name} · Verified'
+                                            : host.name,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: face(
@@ -272,6 +288,38 @@ class _LocationsState extends State<_Locations> {
           mainAxisSize: MainAxisSize.min,
           children: [
             nearby(),
+            Wrap(
+              children: [
+                if (mobile || Platform.isMacOS)
+                  TextButton.icon(
+                    onPressed: () => pairLink(true),
+                    icon: const Icon(LucideIcons.scanLine, size: 16),
+                    label: const Text('Scan QR'),
+                  ),
+                TextButton(
+                  onPressed: () => pairLink(false),
+                  child: const Text('Pair with link'),
+                ),
+                TextButton(
+                  onPressed: trusted,
+                  child: const Text('Trusted devices'),
+                ),
+              ],
+            ),
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final kind in ['SMB', 'SFTP'])
+                  OutlinedButton(
+                    onPressed: () => server(kind),
+                    child: Text(kind),
+                  ),
+                OutlinedButton(
+                  onPressed: cloud,
+                  child: const Text('Cloud storage'),
+                ),
+              ],
+            ),
             if (!mobile)
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -352,6 +400,7 @@ class _PairDialog extends StatefulWidget {
 }
 
 class _PairDialogState extends State<_PairDialog> {
+  bool remember = false;
   final code = TextEditingController();
   bool busy = false;
   String? error;
@@ -373,7 +422,9 @@ class _PairDialogState extends State<_PairDialog> {
         widget.host.uri,
         widget.host.name,
         code.text,
+        pin: widget.host.pin,
       );
+      if (remember && peer.pin != null) await trustSender(peer);
       if (mounted) Navigator.pop(context, peer);
     } on Problem catch (e) {
       if (mounted) {
@@ -398,26 +449,37 @@ class _PairDialogState extends State<_PairDialog> {
           Text(widget.host.address, style: face(14, color: context.primary)),
           const SizedBox(height: 14),
           Text(
-            'Check the sender’s address and enter the code on their screen. Use trusted Wi-Fi only. Transfers are unencrypted.',
+            widget.host.pin == null
+                ? 'This sender needs to update Filemate for encrypted transfers.'
+                : 'Match this key on the sender before entering the code.\n${shortKey(widget.host.pin!)}',
             style: face(14),
           ),
           const SizedBox(height: 18),
-          TextField(
-            controller: code,
-            autofocus: true,
-            enabled: !busy,
-            keyboardType: TextInputType.number,
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(8),
-            ],
-            style: face(20, spacing: 2),
-            decoration: const InputDecoration(
-              labelText: '8-digit code',
-              border: OutlineInputBorder(),
+          if (widget.host.pin != null)
+            TextField(
+              controller: code,
+              autofocus: true,
+              enabled: !busy,
+              keyboardType: TextInputType.number,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(8),
+              ],
+              style: face(20, spacing: 2),
+              decoration: const InputDecoration(
+                labelText: '8-digit code',
+                border: OutlineInputBorder(),
+              ),
+              onSubmitted: (_) => pair(),
             ),
-            onSubmitted: (_) => pair(),
-          ),
+          if (widget.host.pin != null)
+            CheckboxListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              value: remember,
+              onChanged: (v) => setState(() => remember = v == true),
+              title: const Text('Remember verified sender'),
+            ),
           if (error != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -432,7 +494,7 @@ class _PairDialogState extends State<_PairDialog> {
         child: const Text('Cancel'),
       ),
       FilledButton(
-        onPressed: busy ? null : pair,
+        onPressed: busy || widget.host.pin == null ? null : pair,
         child: Text(busy ? 'Connecting…' : 'Pair'),
       ),
     ],
@@ -522,6 +584,141 @@ class _OpenSmbState extends State<_OpenSmb> {
         child: const Text('Copy address'),
       ),
       FilledButton(onPressed: open, child: const Text('Open')),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, true),
+        child: const Text('Use Filemate'),
+      ),
     ],
   );
+}
+
+const trustedKey = 'trustedSenders';
+Future<void> trustSender(PeerFiles peer) async {
+  final prefs = await SharedPreferences.getInstance();
+  final entries = prefs.getStringList(trustedKey) ?? [];
+  await prefs.setStringList(trustedKey, [
+    ...entries.where((e) => !e.startsWith(peer.pin!)),
+    '${peer.pin} ${peer.device.name}',
+  ]);
+}
+
+extension _Invites on _LocationsState {
+  Future<void> trusted() async {
+    final list = widget.prefs.getStringList(trustedKey) ?? [];
+    final selected = await pick<String>(
+      context,
+      list.isEmpty ? 'No trusted devices' : 'Choose a sender to forget',
+      {
+        for (final item in list.where((s) => s.length >= 65))
+          item: '${item.substring(65)} · ${shortKey(item)}',
+        '': 'Close',
+      },
+    );
+    if (selected != null && selected.isNotEmpty) {
+      await widget.prefs.setStringList(
+        trustedKey,
+        list.where((s) => s != selected).toList(),
+      );
+      if (mounted) discovery.refresh();
+    }
+  }
+
+  Future<void> receive(PeerFiles peer) async {
+    final text = peer.clipboard;
+    if (text == null) {
+      Navigator.pop(context, peer);
+      return;
+    }
+    final accept = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: const Text('Receive clipboard text?'),
+        content: Text(text, maxLines: 6, overflow: TextOverflow.ellipsis),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Copy text'),
+          ),
+        ],
+      ),
+    );
+    if (accept == true) await Clipboard.setData(ClipboardData(text: text));
+    if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> pairLink(bool scan) async {
+    String? raw;
+    if (scan) {
+      bool found = false;
+      raw = await showDialog<String>(
+        context: context,
+        builder: (ctx) => Dialog(
+          child: SizedBox(
+            width: 400,
+            height: 480,
+            child: Column(
+              children: [
+                ListTile(
+                  title: const Text('Scan the sender’s code'),
+                  trailing: tool(
+                    LucideIcons.x,
+                    'Close',
+                    () => Navigator.pop(ctx),
+                  ),
+                ),
+                Expanded(
+                  child: MobileScanner(
+                    onDetect: (capture) {
+                      final text = capture.barcodes.firstOrNull?.rawValue;
+                      if (!found && text != null && ctx.mounted) {
+                        found = true;
+                        Navigator.pop(ctx, text);
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } else {
+      raw = await formDialog<String>(
+        context,
+        'Pair with link',
+        ['Paste pairing link'],
+        (f) => f.first,
+        secret: {0},
+      );
+    }
+    if (raw == null || !mounted) return;
+    try {
+      final ticket = parseInvitation(raw);
+      final choice = await pick<String>(
+        context,
+        'Pair with ${ticket.origin.host}?',
+        {
+          'pair': 'Connect once · ${shortKey(ticket.pin)}',
+          'save': 'Connect and remember sender',
+          'cancel': 'Cancel',
+        },
+      );
+      if (choice == null || choice == 'cancel' || !mounted) return;
+      final peer = await PeerFiles.connect(
+        ticket.origin,
+        'Filemate ${ticket.origin.host}',
+        ticket.code,
+        pin: ticket.pin,
+      );
+      if (choice == 'save') await trustSender(peer);
+      if (mounted) await receive(peer);
+    } catch (e) {
+      if (mounted) await pick(context, explain(e), {'ok': 'Close'});
+    }
+  }
 }

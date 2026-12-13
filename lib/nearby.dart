@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:path/path.dart' as p;
 
 import 'library.dart';
+import 'identity.dart';
 
 bool privateAddress(InternetAddress address) {
   final ip = address.rawAddress;
@@ -37,6 +38,9 @@ class NearbyShare {
   late final DateTime expires;
   bool closed = false;
   final Uri url;
+  final String? pin;
+  final String? folder;
+  final String? clipboard;
   String? _code;
   int _tries = 5;
   bool paired = false;
@@ -62,8 +66,11 @@ class NearbyShare {
     this._server,
     this._token,
     Duration duration,
+    this.pin,
+    this.folder,
+    this.clipboard,
   ) : url = Uri(
-        scheme: 'http',
+        scheme: pin == null ? 'http' : 'https',
         host: _server.address.address,
         port: _server.port,
         path: '/$_token/',
@@ -79,12 +86,23 @@ class NearbyShare {
     List<String> paths,
     InternetAddress address, {
     Duration duration = const Duration(minutes: 10),
+    Identity? identity,
+    String? folder,
+    String? clipboard,
   }) async {
     if (!address.isLoopback && !privateAddress(address)) {
       throw const Problem('Choose a private network.');
     }
-    if (paths.isEmpty) throw const Problem('Select files first.');
+    if (paths.isEmpty && clipboard == null) {
+      throw const Problem('Select files first.');
+    }
+    if (clipboard != null && (identity == null || clipboard.length > 64000)) {
+      throw const Problem('An encrypted session is required.');
+    }
     final files = paths.map((path) {
+      if (folder != null && (!p.isWithin(folder, path) || identity == null)) {
+        throw const Problem('Invalid shared folder.');
+      }
       final file = disk.entity(path);
       if (file is! File) {
         throw const Problem('Compress folders to ZIP before sharing.');
@@ -96,8 +114,19 @@ class NearbyShare {
     final token = base64Url.encode(
       List.generate(24, (_) => random.nextInt(256)),
     );
-    final server = await HttpServer.bind(address, 0);
-    return NearbyShare._(disk, files, server, token, duration);
+    final server = identity == null
+        ? await HttpServer.bind(address, 0)
+        : await HttpServer.bindSecure(address, 0, identity.context());
+    return NearbyShare._(
+      disk,
+      files,
+      server,
+      token,
+      duration,
+      identity?.fingerprint,
+      folder,
+      clipboard,
+    );
   }
 
   Future<void> close() async {
@@ -136,7 +165,7 @@ class NearbyShare {
         endPairing();
         paired = true;
         response.headers.contentType = ContentType.json;
-        response.write(jsonEncode({'token': _token}));
+        response.write(jsonEncode({'token': _token, 'clipboard': ?clipboard}));
         return;
       }
       final parts = request.uri.pathSegments;
@@ -154,6 +183,9 @@ class NearbyShare {
             for (final entry in _files)
               {
                 'name': p.basename(entry.path),
+                if (folder != null)
+                  'dirs': p.split(p.relative(entry.path, from: folder)).toList()
+                    ..removeLast(),
                 'size': entry.size,
                 'modified': entry.modified.millisecondsSinceEpoch ~/ 1000,
               },

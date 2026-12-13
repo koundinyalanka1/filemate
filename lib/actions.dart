@@ -559,6 +559,8 @@ extension _Actions on _WorkspaceState {
           LucideIcons.circleCheck,
         ),
       if (!it.trashed) ...[
+        if (single && it.folder)
+          option('sharefolder', 'Share folder nearby', LucideIcons.radio),
         if (single && !it.folder)
           option('open', 'Open externally', LucideIcons.externalLink),
         if (single &&
@@ -617,6 +619,8 @@ extension _Actions on _WorkspaceState {
   void act(String value, List<Item> items) {
     final item = items.first;
     switch (value) {
+      case 'sharefolder':
+        shareFolder(item);
       case 'select':
         b.select(item.path);
       case 'path':

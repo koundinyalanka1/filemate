@@ -16,6 +16,12 @@ import 'package:url_launcher/url_launcher.dart';
 import 'browser.dart';
 import 'design.dart';
 import 'desk.dart';
+import 'servers.dart';
+import 'identity.dart';
+
+import 'package:mobile_scanner/mobile_scanner.dart' show MobileScanner;
+
+import 'cloud.dart';
 import 'discovery.dart';
 import 'peer.dart';
 import 'storage_view.dart';
@@ -30,6 +36,7 @@ import 'nearby.dart';
 
 part 'actions.dart';
 part 'desk_view.dart';
+part 'forms.dart';
 part 'views.dart';
 part 'network.dart';
 part 'sharing.dart';

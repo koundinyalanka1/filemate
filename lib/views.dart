@@ -131,6 +131,7 @@ extension _Views on _WorkspaceState {
                   ),
                 item(LucideIcons.chartPie, 'Storage & cleanup', storage),
                 item(LucideIcons.columns2, 'Split view', desk),
+                item(LucideIcons.clipboard, 'Send clipboard', sendText),
                 if (devices != null)
                   item(
                     LucideIcons.smartphone,

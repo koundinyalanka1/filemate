@@ -16,7 +16,13 @@ enum ServiceKind {
   const ServiceKind(this.type, this.label);
 }
 
-typedef NearbyHost = ({ServiceKind kind, String name, String address, Uri uri});
+typedef NearbyHost = ({
+  ServiceKind kind,
+  String name,
+  String address,
+  Uri uri,
+  String? pin,
+});
 
 /// Only consume advertised DNS-SD records. A TXT field can supply a folder
 /// path, never a different server, scheme, port, credential or query.
@@ -80,7 +86,19 @@ NearbyHost? resolveHost(ServiceKind kind, BonsoirService service) {
       port: kind == ServiceKind.smb ? null : service.port,
       pathSegments: ['', ...segments, ''],
     );
-    return (kind: kind, name: name, address: address, uri: uri);
+    final pin = service.attributes['key'];
+    if (kind == ServiceKind.filemate &&
+        pin != null &&
+        RegExp(r'^[a-f0-9]{64}$').hasMatch(pin)) {
+      return (
+        kind: kind,
+        name: name,
+        address: address,
+        uri: Uri(scheme: 'https', host: address, port: service.port, path: '/'),
+        pin: pin,
+      );
+    }
+    return (kind: kind, name: name, address: address, uri: uri, pin: null);
   } on FormatException {
     return null;
   } on ArgumentError {
@@ -206,18 +224,18 @@ class WifiDiscovery extends ChangeNotifier {
 
 /// The advertisement contains only the public service endpoint. The code,
 /// filenames and capability URL stay out of multicast traffic.
-BonsoirService announcementFor(Uri url) => BonsoirService(
+BonsoirService announcementFor(Uri url, [String? pin]) => BonsoirService(
   name: 'Filemate • ${Platform.operatingSystem} ${url.port}',
   type: ServiceKind.filemate.type,
   port: url.port,
-  attributes: {'v': '1', 'ip': url.host},
+  attributes: {'v': pin == null ? '1' : '2', 'ip': url.host, 'key': ?pin},
 );
 
 class ShareAnnouncement {
   BonsoirBroadcast? _broadcast;
   StreamSubscription<BonsoirBroadcastEvent>? _events;
 
-  Future<String?> publish(Uri url) async {
+  Future<String?> publish(Uri url, [String? pin]) async {
     final ready = Completer<String?>();
     void finish(String? name) {
       if (!ready.isCompleted) ready.complete(name);
@@ -226,7 +244,7 @@ class ShareAnnouncement {
     try {
       final broadcast = _broadcast = BonsoirBroadcast(
         printLogs: false,
-        service: announcementFor(url),
+        service: announcementFor(url, pin),
       );
       await broadcast.initialize();
       if (_broadcast != broadcast) {
