@@ -13,8 +13,8 @@ Choose **New → Import files** to bring in files from the system picker, or cre
 - **Find** files by typing part of a name. Search starts in the current folder or view. Home searches the entire library. Choose **Scan more** to extend a large search.
 - **Organize** files in a list or grid. Sort by name, date, type or size. Star important items to keep them together.
 - **Select** with a long press, Ctrl-click, Command-click or the three-dot menu. Choose **Copy** or **Cut**, navigate to a destination and choose **Paste here**. New copies receive a numbered suffix if the name is taken.
-- **Open** pictures to zoom in. Edit UTF-8 text up to 1 MiB. Filemate checks for changes on disk before saving. Other file types open through an installed app.
-- **Compress** one or more items into a ZIP beside the first selected item. Extract a ZIP into a new folder next to it.
+- **Open** pictures, PDFs, music and videos in Filemate. DOCX, PPTX, XLSX and OpenDocument files have a text preview. Edit UTF-8 text and code up to 1 MiB with Find, Undo and Redo. Filemate checks for changes on disk before saving. Use **Open externally** for other formats or full-fidelity layout.
+- **Compress** files or folders into a ZIP. **Password ZIP** creates an AES-256 encrypted copy. Entry names remain visible and originals stay in place. Extract ZIP or TAR archives directly. Opening unencrypted RAR or 7z archives requires a compatible native libarchive library, such as libarchive.so.13 on Linux or the system library on macOS. Windows needs a matching archive.dll beside the executable. The mobile packages do not bundle libarchive.
 - **Restore** deleted files from Trash, or use **Undo** immediately. Trash lives in the library’s hidden `.filemate-trash` folder and continues to use disk space. Emptying it permanently removes the items. Back up important data before testing.
 
 <p align="center">
@@ -23,6 +23,31 @@ Choose **New → Import files** to bring in files from the system picker, or cre
 </p>
 
 The screenshots show the Linux release with a sample library at desktop and phone widths. The app reads the files on your device.
+
+## Split view
+
+Open **Split view** in the sidebar. Use the plus menu on each side to open local folders, network locations, cloud accounts or Android devices in tabs. On narrow screens, switch sides to see the other folder. Drag items across the divider or select them and use the copy button. Keep a local folder on one side.
+
+**Queue** tracks progress, rate and estimated time for transfers with known sizes. Pause and resume large local copies between chunks. Remote transfers pause between files. Retry resumes at the first unfinished item. Finish or cancel the queue before closing Split view. The queue lasts for this session.
+
+**Compare and sync** offers two operations.
+
+- **Two-way sync** previews missing items in both directions, including hidden files. Review the arrows, then choose **Queue copies**. Conflicting versions remain in place for manual review. Sync never propagates deletions. Run it again to pick up new files.
+- **Find matching files** checks nonempty files across locations using size and SHA-256. A remote comparison can temporarily download entire files. Results are read-only.
+
+## File tools
+
+Select several items and choose **Bulk rename**. Preview the result of changing the template or replacing text. **{name}** uses the original stem, **{n}** adds a sequence number and **{ext}** includes the extension and dot. Filemate rejects collisions. The last 40 rename actions can be undone or redone while that library stays open.
+
+Use **Tags & color** to label files and recolor folders. **File tools → Advanced search** combines name, extension, size, modification date, UTF-8 text and tag filters. Search covers up to 100,000 entries and returns up to 1,000 matches. Tags, colors and the accent preference are local to the app. Choose **Verify SHA-256** to calculate a file digest and compare it with a trusted value.
+
+## Private vault
+
+Open **Private vault** to set a password of at least 12 characters. Select files and choose **Copy to vault**. The original files stay in place. Check the encrypted copies before deciding what to do with the originals. Open the vault to export a decrypted copy to the current folder or permanently delete a vault entry.
+
+The app uses PBKDF2-HMAC-SHA256 with 600,000 iterations to protect a random vault key. AES-256-GCM protects names, sizes and file chunks. Encrypted file lengths still reveal approximate sizes. There is no password reset. Uninstalling the app or clearing app data may destroy the vault.
+
+Optional app lock covers the interface at startup and when the app enters the background or is hidden. It does not encrypt ordinary files or stop active transfers. Device authentication is optional where the OS supports biometrics or Windows Hello. Enabling it stores the password-derived key in platform secure storage and gates access with local authentication. Use the vault password on Linux or when device authentication is unavailable.
 
 ## Storage & cleanup
 
@@ -40,7 +65,14 @@ The screenshots use sample files and simulated drive capacity.
 | Old temp files | Files ending in `.tmp`, `.temp`, `.part`, `.crdownload` or `.download` last modified at least seven days ago. Check for unfinished downloads before moving them. Newer temporary files are protected in the dashboard. |
 | Duplicate files | On request, Filemate computes SHA-256 hashes of same-size files and offers extra copies for review. It keeps the oldest match, using path order to break ties. It compares contents again before moving a copy. Empty and temporary files are excluded. |
 | Large files | Files of 100 MiB or more, excluding temporary files and Trash. |
+| Empty folders | Folders without any children, including hidden items. Filemate checks again before removal. |
+| Similar photos | A visual estimate using a difference hash and average color. Review the two images before selecting a candidate. The scan considers up to 2,500 images, skipping unsupported images, animations, files over 24 MiB and images over 20 megapixels. |
+| Screenshots and downloads | Suggested items last modified at least 30 days ago. Modification time cannot tell when you last used a file. |
 | Review Trash | Restore individual items or permanently delete them after confirmation. **Empty trash** affects the entire library’s Trash, including earlier deletions. |
+
+The **Folder map** groups files by top-level folder. Choose a rectangle to review its files. **Usage history** keeps the latest total per scan day for up to 30 days on this device. Filemate warns when reported drive space falls below 10% on opening a library or its dashboard.
+
+**Settings → Automatic Trash cleanup** is off by default. Enable 7, 30 or 90 days for the current library to permanently remove expired Trash entries when you open it. This includes items already in Trash.
 
 Nothing is selected automatically. Choose the files to remove, review the count and size, then confirm **Move to Trash**. Moving files to Trash keeps them on the drive. To reclaim space, review Trash and permanently delete only what you no longer need.
 
@@ -54,10 +86,10 @@ Local copies use up to three concurrent native file copies in a background worke
 
 ## Quick share
 
-Select one or more files and choose **Quick share** from the toolbar or menu. Compress a folder to ZIP first.
+Select one or more files and choose **Quick share** from the toolbar or menu. Choose **Share folder nearby** on a folder to allow read-only browsing, or compress it to ZIP for the system share sheet.
 
 - **System sharing** opens the Android share sheet for Quick Share and other apps, the Apple share sheet for AirDrop, or Windows sharing. Availability depends on the device and installed software.
-- **Nearby devices** offers the selected files to another Filemate user on your local network. The recipient pairs with an eight-digit code. See [Nearby on Wi-Fi](#nearby-on-wi-fi).
+- **Nearby devices** offers the selected files to another Filemate user on your local network. The recipient pairs by QR code, invitation link or an eight-digit code. See [Nearby on Wi-Fi](#nearby-on-wi-fi).
 - **Bluetooth transfer** hands files to the Android Bluetooth activity, macOS Bluetooth File Exchange, or a supported Linux tool such as Blueman when present. Windows opens its Bluetooth wizard, where you choose the recipient and file. iOS uses AirDrop for nearby transfers. Android Bluetooth staging copies are kept in the app cache and cleaned up on later sends after a day.
 - **Share by QR code** starts a read-only download page on a private IPv4 address. Keep the sender open and scan the code from a device on the same trusted Wi-Fi network. Anyone who obtains the link and can reach this address can download the selected files over unencrypted HTTP. The link expires after ten minutes. Closing the dialog or selecting **Stop sharing** shuts down the server, including active downloads. You may need to allow local network access.
 
@@ -69,20 +101,28 @@ Open **Network locations** from the sidebar or menu. **Nearby on Wi-Fi** listens
 
 | What appears | How to connect |
 | --- | --- |
-| Filemate | On the sender, select files and choose **Quick share → Nearby devices**. On the receiver, select the sender, compare the displayed address and enter the eight-digit code. Download a file or select several and copy them to a local folder. |
+| Filemate | On the sender, select files and choose **Quick share → Nearby devices**. On the receiver, select the sender, compare the displayed certificate key with the sender and enter the eight-digit code. Download a file or select several and copy them to a local folder. |
 | WebDAV or WebDAV · TLS | Select a host to fill in the folder URL. Review the server and path, add credentials if needed and choose **Connect**. |
-| SMB | Check the address before choosing **Open**. Your system file manager may send saved credentials. If your device has no SMB handler, use **Copy address** with a compatible app. |
+| SMB | Check the address and connect inside Filemate or use your system handler. Your system file manager may send saved credentials. |
 
 <p align="center">
   <img src="docs/nearby.png" width="295" alt="Network locations showing nearby Filemate, WebDAV and SMB services">
   <img src="docs/pair.png" width="295" alt="Filemate receiver asking for the code on the sender's screen">
 </p>
 
-These screenshots use simulated services in a narrow desktop window.
+These earlier screenshots use simulated services in a narrow desktop window. Current versions also display the sender’s certificate key.
 
-**Use a trusted network.** Filemate advertises the sender’s service name and endpoint. The code, download link and filenames stay out of the advertisement. The code works once, and five incorrect attempts disable pairing for that share. Filemate uses unencrypted HTTP for this transfer, so someone monitoring network traffic could see the code or files. Only the selected files are available for download. Keep the sender open. **Stop sharing** or closing the window ends active downloads, and the share expires after ten minutes.
+**Use a trusted network.** Filemate advertises the sender’s service name and endpoint. The code, download link and filenames stay out of the advertisement. The code works once, and five incorrect attempts disable pairing for that share. Filemate pairs over TLS and checks the sender’s certificate fingerprint. Verify the displayed key on first use, or scan the sender’s QR code in **Network locations**. You can remember a sender and later forget them in **Trusted devices**. Remembered senders still need a fresh invitation. The separate browser-compatible **Share by QR code** option uses unencrypted HTTP.
+
+Use **Send clipboard** to share text with one recipient after confirmation. **Share folder nearby** gives one paired recipient read-only access to the visible files under the selected folder. Keep the sender open. **Stop sharing** or closing the window ends active downloads, and the share expires after ten minutes.
 
 **If a device is missing**, check that both devices are on the same local network, allow local network access and enable file sharing on the host. Discovery uses Bonjour (mDNS/DNS-SD) for Filemate, WebDAV and SMB on private or link-local IPv4 addresses. Linux requires Avahi for discovery. Guest Wi-Fi, client isolation, VPNs and firewalls can block discovery or direct connections. Hosts that do not advertise a supported service will not appear. Try a QR link, a mounted drive or a manual WebDAV address.
+
+### Servers and cloud storage
+
+Use **SMB** to open a share inside Filemate. Signing is enabled and encryption is on by default. **SFTP** needs a password and the SHA-256 host key fingerprint from the server owner. Check this value independently before signing in.
+
+**Cloud storage** connects to Google Drive, OneDrive or Dropbox with a short-lived OAuth access token for the account. Use the minimum file permissions you need. Filemate keeps the token in memory for the session. Browser sign-in and automatic token refresh are not configured. Browse folders, create directories and copy ordinary files in either direction. Cloud deletion and moves are disabled. Export Google-native documents before copying them. The current single-request upload limits are 250 MB for OneDrive and 150 MB for Dropbox. On Apple devices, choose iCloud Drive through the system file or folder picker.
 
 ### Manual WebDAV connection
 
@@ -90,7 +130,13 @@ Enter the full WebDAV folder URL, including the path to your account’s files. 
 
 Browse folders, download individual files or use the clipboard in both directions. An account needs write permissions for uploads and moves. On desktop, **Open a mounted drive** uses the OS picker for already-connected SMB shares and NAS folders.
 
-## Android USB on macOS
+## Android connections and camera backup
+
+Desktop Filemate monitors the local Android Platform Tools server. On Windows and Linux, start that server and authorize the computer on the phone. macOS also supports MTP without enabling debugging. For Wi-Fi, use Android’s **Wireless debugging** and pair and connect with Platform Tools first. An authorized wireless connection appears under ADB with a Wi-Fi label.
+
+To back up photos, open a destination folder, connect the authorized phone over USB, then choose **File tools → Android camera backup** and select its serial. On macOS choose a destination inside Filemate’s home library. On each connection while Filemate is running, the app copies new photos and videos under DCIM. Existing names are skipped. It does not remove files from the phone. Return to the same menu to disable backup.
+
+### Android USB on macOS
 
 Open Filemate on your Mac and connect your unlocked Android phone with a USB data cable. Allow the accessory if macOS asks. Filemate checks at launch, on resume and every two seconds while open. Choose **Browse** in the connection notice or open **Android USB** in the sidebar. You can also open the browser before plugging in the phone.
 
@@ -135,12 +181,14 @@ ZIP extraction rejects links, unsafe paths, more than 10,000 entries and declare
 | Select all files in the list | Ctrl + A |
 | Copy, cut, paste | Ctrl + C, X, V |
 | Rename | F2 |
+| Undo or redo a rename | Ctrl + Z or Ctrl + Shift + Z |
+| Advanced search, split view, storage, file tools | Ctrl + Shift + F, D, S, T |
 | Move to Trash | Delete |
 | Back, forward | Alt + Left, Right |
 | Refresh | F5 |
 | Clear selection, search or transfer | Escape |
 
-Use Command in place of Ctrl on macOS. Right-click an item to open its action menu.
+Use Command in place of Ctrl on macOS. Right-click an item to open its action menu. Change the four tool shortcuts under **File tools → Keyboard shortcuts**.
 
 ## Build and test
 
@@ -158,7 +206,7 @@ flutter run
 
 | Target | Build command | Requirements |
 | --- | --- | --- |
-| Linux | `flutter build linux --release` | Clang, CMake, Ninja, pkg-config and GTK 3 development headers. The runtime needs GTK 3 and OpenGL ES 2. |
+| Linux | `flutter build linux --release` | Clang, CMake, Ninja, pkg-config, GTK 3, libsecret, libmpv and mimalloc development packages. Install libarchive for 7z and RAR extraction. |
 | Windows | `flutter build windows --release` | Windows with Visual Studio and Desktop development with C++ |
 | macOS | `flutter build macos --release` | macOS with Xcode and network access for the first USB library build |
 | Android | `flutter build apk --debug` | Android SDK 36 and JDK 21 |
@@ -171,7 +219,9 @@ These are development builds. The Android APK uses debug signing. The iOS artifa
 ## Source guide
 
 - [Filesystem and Trash](lib/library.dart) implement path checks, staged copies, editing and recovery.
-- [ZIP handling](lib/archives.dart) creates and extracts archives.
+- [Archive handling](lib/archives.dart), [vault encryption](lib/vault.dart) and [file tools](lib/organize.dart) handle local transformations.
+- [Transfer queue](lib/desk.dart) and [folder comparisons](lib/sync.dart) work across local and remote folders.
+- [File servers](lib/servers.dart) and [cloud providers](lib/cloud.dart) implement network storage.
 - [Browser state](lib/browser.dart) handles navigation, indexing, sorting and background jobs.
 - [Storage analysis](lib/storage.dart) measures files and verifies cleanup selections for the [storage dashboard](lib/storage_view.dart).
 - [Discovery](lib/discovery.dart) listens for local file services. The [sender](lib/nearby.dart) and [receiver](lib/peer.dart) handle temporary shares.
