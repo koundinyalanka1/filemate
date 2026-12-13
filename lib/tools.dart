@@ -6,6 +6,7 @@ extension _Tools on _WorkspaceState {
     if (scaffold.currentState?.isDrawerOpen ?? false) Navigator.pop(context);
     final choice = await pick(context, 'File tools', {
       1: 'Advanced search',
+      if (devices != null) 6: 'Android camera backup',
       if (b.undoNames.isNotEmpty) 2: 'Undo rename',
       if (b.redoNames.isNotEmpty) 3: 'Redo rename',
       4: 'Accent color',
@@ -15,6 +16,8 @@ extension _Tools on _WorkspaceState {
     switch (choice) {
       case 1:
         await advancedSearch();
+      case 6:
+        await configureCamera();
       case 2:
         await history(false);
       case 3:

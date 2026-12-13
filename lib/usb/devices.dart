@@ -29,9 +29,11 @@ abstract interface class PhoneFiles {
 /// Poll each transport independently. A slow MTP operation must never cause
 /// a queue of scans or prevent ADB authorization updates.
 class DeviceHub extends ChangeNotifier {
-  DeviceHub(this.mtp, this.adb) : server = null;
+  final bool adbOnly;
+  DeviceHub(this.mtp, this.adb, {this.adbOnly = false}) : server = null;
   DeviceHub.network(PhoneFiles files, Device location)
-    : server = location,
+    : adbOnly = false,
+      server = location,
       mtp = files,
       adb = files {
     _devices[Connection.webdav] = [location];
@@ -58,7 +60,10 @@ class DeviceHub extends ChangeNotifier {
 
   Future<void> refresh() async {
     if (server == null) {
-      await Future.wait([_scan(Connection.mtp), _scan(Connection.adb)]);
+      await Future.wait([
+        if (!adbOnly) _scan(Connection.mtp),
+        _scan(Connection.adb),
+      ]);
     }
   }
 

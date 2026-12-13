@@ -274,10 +274,11 @@ class _DeskState extends State<_Desk> {
                       child: Text('Network or cloud'),
                     ),
                     if (widget.hub != null) ...[
-                      const PopupMenuItem(
-                        value: 'mtp',
-                        child: Text('Android · MTP'),
-                      ),
+                      if (!widget.hub!.adbOnly)
+                        const PopupMenuItem(
+                          value: 'mtp',
+                          child: Text('Android · MTP'),
+                        ),
                       const PopupMenuItem(
                         value: 'adb',
                         child: Text('Android · ADB'),
@@ -392,6 +393,12 @@ class _DeskState extends State<_Desk> {
                         style: face(21, weight: FontWeight.w700),
                       ),
                     ),
+                    if (!history)
+                      tool(
+                        LucideIcons.gitCompareArrows,
+                        'Compare and sync',
+                        locked ? null : compareFolders,
+                      ),
                     TextButton.icon(
                       onPressed: () => setState(() => history = !history),
                       icon: Icon(

@@ -22,6 +22,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'browser.dart';
 import 'organize.dart';
+import 'sync.dart';
 import 'preview.dart';
 import 'archives.dart';
 
@@ -53,6 +54,7 @@ part 'privacy.dart';
 part 'desk_view.dart';
 part 'forms.dart';
 part 'tools.dart';
+part 'sync_view.dart';
 part 'views.dart';
 part 'network.dart';
 part 'sharing.dart';
@@ -82,12 +84,13 @@ Future<void> main() async {
     }
     await prefs.setBool('initialized', true);
   }
-  runApp(Filemate(Browser(disk, prefs)));
+  runApp(Filemate(Browser(disk, prefs), desktopAndroid: !mobile));
 }
 
 class Filemate extends StatelessWidget {
   final Browser model;
-  const Filemate(this.model, {super.key});
+  final bool desktopAndroid;
+  const Filemate(this.model, {super.key, this.desktopAndroid = false});
 
   ThemeData theme(Brightness mode) {
     final dark = mode == Brightness.dark;
@@ -145,7 +148,7 @@ class Filemate extends StatelessWidget {
       darkTheme: theme(Brightness.dark),
       themeMode: model.dark ? ThemeMode.dark : ThemeMode.light,
       builder: (ctx, child) => _Gate(model.preferences, child!),
-      home: Workspace(model),
+      home: Workspace(model, desktopAndroid: desktopAndroid),
     ),
   );
 }
@@ -153,7 +156,13 @@ class Filemate extends StatelessWidget {
 class Workspace extends StatefulWidget {
   final Browser model;
   final DeviceHub? usb;
-  const Workspace(this.model, {this.usb, super.key});
+  final bool desktopAndroid;
+  const Workspace(
+    this.model, {
+    this.usb,
+    this.desktopAndroid = false,
+    super.key,
+  });
   @override
   State<Workspace> createState() => _WorkspaceState();
 }
@@ -167,12 +176,22 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   Timer? timer;
   TransferProgress? transferring;
   late final devices =
-      widget.usb ?? (Platform.isMacOS ? DeviceHub(Mtp(), const Adb()) : null);
+      widget.usb ??
+      (Platform.isMacOS || widget.desktopAndroid
+          ? DeviceHub(
+              Mtp(),
+              const Adb(wireless: true, stable: true),
+              adbOnly: !Platform.isMacOS,
+            )
+          : null);
+  bool backingUp = false;
+  String? lastCamera;
   bool connected = false;
   bool showingPhone = false;
 
   void deviceChanged() {
     final attached = devices!.attached;
+    checkCamera();
     final clip = b.remote;
     if (clip != null &&
         clip.mode != Connection.webdav &&
@@ -183,9 +202,9 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     setState(() => connected = attached);
     if (showingPhone || ModalRoute.of(context)?.isCurrent != true) return;
     if (attached) {
-      toast('USB device detected', action: 'Browse', undo: openPhone);
+      toast('Android device detected', action: 'Browse', undo: openPhone);
     } else {
-      toast('USB device disconnected');
+      toast('Android device disconnected');
     }
   }
 

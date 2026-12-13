@@ -55,6 +55,10 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
   @override
   void initState() {
     super.initState();
+    if (hub.adbOnly) {
+      mode = Connection.adb;
+      manual = true;
+    }
     if (network) {
       mode = Connection.webdav;
       manual = true;
@@ -195,7 +199,13 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
   bool get network => hub.server != null;
   bool get readOnly => network && hub.source(mode) is! PhoneWriter;
   bool get copyOnly => hub.source(mode) is CopyOnly;
-  String get localName => !network || Platform.isMacOS ? 'Mac' : 'device';
+  String get localName => Platform.isMacOS
+      ? 'Mac'
+      : hub.adbOnly
+      ? 'computer'
+      : network
+      ? 'device'
+      : 'Mac';
   Browser? get model => widget.model;
   bool get volumeList => mtp && path.isEmpty;
 
@@ -443,7 +453,7 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
                                   ],
                                 ),
                               ),
-                              if (!compact && !network) tabs(),
+                              if (!compact && !network && !hub.adbOnly) tabs(),
                               const SizedBox(width: 6),
                               tool(
                                 LucideIcons.refreshCw,
@@ -457,7 +467,7 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
                               ),
                             ],
                           ),
-                          if (compact && !network)
+                          if (compact && !network && !hub.adbOnly)
                             Padding(
                               padding: const EdgeInsets.only(top: 12),
                               child: tabs(),
@@ -677,7 +687,9 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
     final selectable = devices.length > 1;
     final label = Text(
       phone?.name ??
-          (hub.attached ? 'USB device detected' : 'Watching for USB devices'),
+          (hub.attached
+              ? 'Android device detected'
+              : 'Watching for Android devices'),
       style: face(12.5, color: context.muted),
       overflow: TextOverflow.ellipsis,
       maxLines: 1,
@@ -767,7 +779,7 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
   Widget guidance() {
     final (title, detail) = switch ((mode, phone?.state)) {
       (Connection.adb, DeviceState.unauthorized) => (
-        'Approve this Mac',
+        hub.adbOnly ? 'Approve this computer' : 'Approve this Mac',
         'Unlock your phone and accept the USB debugging prompt. Your folders will appear automatically.',
       ),
       (Connection.adb, DeviceState.offline) => (
@@ -776,7 +788,7 @@ class _AndroidBrowserState extends State<AndroidBrowser> {
       ),
       (Connection.adb, _) => (
         'Connect with ADB',
-        'Enable USB debugging in Android developer options, connect a data cable and approve this Mac.',
+        'Authorize this computer with Android USB debugging or use Android Wireless debugging with a paired, connected Platform Tools session.',
       ),
       _ => (
         'Connect with MTP',

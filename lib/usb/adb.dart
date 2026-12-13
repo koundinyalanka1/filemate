@@ -10,21 +10,27 @@ import 'devices.dart';
 const _timeout = Duration(seconds: 15);
 const _protocol = Problem('Unexpected response from the ADB server.');
 const _server = Problem(
-  'Start the Android SDK Platform Tools server on your Mac with “adb start-server”.',
+  'Start the Android SDK Platform Tools server on your computer with “adb start-server”.',
 );
 
 // host:devices-l includes virtual and network transports. Newer USB backends
 // may omit the usb: field, so accept plain hardware serials as well.
-List<Device> parseAdbDevices(String response) {
+List<Device> parseAdbDevices(
+  String response, {
+  bool wireless = false,
+  bool stable = false,
+}) {
   final devices = <Device>[];
   for (final line in const LineSplitter().convert(response)) {
     final fields = line.trim().split(RegExp(r'\s+'));
     if (fields.length < 2) continue;
     final serial = fields.first;
-    if (!RegExp(r'^[A-Za-z0-9._-]+$').hasMatch(serial) ||
-        serial.startsWith('emulator-') ||
+    final wifi =
         serial.contains('_adb-tls-connect') ||
-        serial.endsWith('._tcp')) {
+        serial.endsWith('._tcp') ||
+        RegExp(r'^[a-zA-Z0-9._-]+:\d{1,5}$').hasMatch(serial);
+    if (serial.startsWith('emulator-') ||
+        (wifi ? !wireless : !RegExp(r'^[A-Za-z0-9._-]+$').hasMatch(serial))) {
       continue;
     }
     String? property(String key) {
@@ -36,9 +42,13 @@ List<Device> parseAdbDevices(String response) {
 
     final model = property('model')?.replaceAll('_', ' ');
     final transport = int.tryParse(property('transport_id') ?? '');
+    if (wifi && (transport == null || transport <= 0)) continue;
+    final label = model == null || model.isEmpty ? serial : model;
     devices.add((
-      id: transport == null ? 'transport:$serial' : 'transport-id:$transport',
-      name: model == null || model.isEmpty ? serial : model,
+      id: transport == null || !wifi && stable
+          ? 'transport:$serial'
+          : 'transport-id:$transport',
+      name: wifi ? '$label · Wi-Fi' : label,
       state: switch (fields[1]) {
         'device' => DeviceState.ready,
         'unauthorized' || 'authorizing' => DeviceState.unauthorized,
@@ -52,7 +62,8 @@ List<Device> parseAdbDevices(String response) {
 /// The Android daemon enforces USB authorization for each connection.
 class Adb implements PhoneWriter {
   final int port;
-  const Adb({this.port = 5037});
+  final bool wireless, stable;
+  const Adb({this.port = 5037, this.wireless = false, this.stable = false});
 
   Future<T> _connect<T>(Future<T> Function(_Wire) run) async {
     final Socket socket;
@@ -87,7 +98,11 @@ class Adb implements PhoneWriter {
   @override
   Future<List<Device>> discover() => _connect((wire) async {
     await wire.service('host:devices-l');
-    return parseAdbDevices(await wire.message());
+    return parseAdbDevices(
+      await wire.message(),
+      wireless: wireless,
+      stable: stable,
+    );
   });
 
   Future<void> _sync(
