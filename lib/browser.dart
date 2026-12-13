@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'archives.dart';
+import 'organize.dart';
 import 'library.dart';
 import 'usb/devices.dart';
 
@@ -149,7 +150,13 @@ class Browser extends ChangeNotifier {
     _loadStars();
   }
 
+  late Labels labels;
+  final undoNames = <RenamePlan>[], redoNames = <RenamePlan>[];
+  void redraw() => notifyListeners();
   void _loadStars() {
+    labels = Labels(root, preferences);
+    undoNames.clear();
+    redoNames.clear();
     stars = (preferences.getStringList(starsKey) ?? [])
         .map((rel) => p.join(root, rel))
         .toSet();
@@ -176,6 +183,7 @@ class Browser extends ChangeNotifier {
   void rewrite(String old, String? path) => rewriteBatch({old: path});
 
   void rewriteBatch(Map<String, String?> moved) {
+    labels.rewrite(moved);
     if (stars.isEmpty || moved.isEmpty) return;
     stars = stars.expand((s) {
       var old = s;

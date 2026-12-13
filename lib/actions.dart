@@ -128,11 +128,8 @@ extension _Actions on _WorkspaceState {
     final name = await askName('Rename', item.name, button: 'Rename');
     if (name == null || !mounted) return;
     final path = item.path;
-    final result = await perform(() => b.fs.renameItem(path, name));
-    if (result != null && mounted) {
-      b.rewrite(path, result);
-      b.clear();
-      if (b.place == Place.starred) b.refresh();
+    if (name != item.name) {
+      await renamePlan(makePlan([item], {path: p.join(p.dirname(path), name)}));
     }
   }
 
@@ -613,7 +610,13 @@ extension _Actions on _WorkspaceState {
         if (single && (!b.canWrite || b.home && !it.folder))
           option('locate', 'Show in folder', LucideIcons.folderOpen),
         option('star', starred ? 'Unstar' : 'Add to Starred', LucideIcons.star),
-        if (single) option('rename', 'Rename', LucideIcons.pencil),
+        if (single)
+          option('rename', 'Rename', LucideIcons.pencil)
+        else
+          option('bulk', 'Bulk rename', LucideIcons.pencil),
+        option('labels', 'Tags & color', LucideIcons.tag),
+        if (single && !it.folder)
+          option('checksum', 'Verify SHA-256', LucideIcons.fingerprint),
         option('copy', 'Copy', LucideIcons.copy),
         option('cut', 'Cut', LucideIcons.scissors),
         option('zip', 'Compress to ZIP', LucideIcons.fileArchive),
@@ -675,6 +678,12 @@ extension _Actions on _WorkspaceState {
         go(Place.files, p.dirname(item.path));
       case 'star':
         b.toggleStar(items);
+      case 'labels':
+        labels(items);
+      case 'bulk':
+        bulk(items);
+      case 'checksum':
+        verify(item);
       case 'rename':
         rename(item);
       case 'copy':

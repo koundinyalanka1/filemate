@@ -23,8 +23,9 @@ extension Palette on BuildContext {
   Color get ink => night ? const Color(0xfff6f6ff) : const Color(0xff202338);
   Color get muted => night ? const Color(0xffa9afc8) : const Color(0xff71798f);
   Color get line => night ? const Color(0xff303444) : const Color(0xffe9ebf3);
-  Color get primary => night ? const Color(0xffaaa6ff) : accent;
-  Color get wash => night ? const Color(0xff313154) : const Color(0xffebebff);
+  Color get primary => Theme.of(this).colorScheme.primary;
+  Color get wash =>
+      Color.alphaBlend(primary.withValues(alpha: night ? .17 : .11), page);
 }
 
 TextStyle face(
@@ -353,11 +354,18 @@ class FileArt extends StatelessWidget {
   final Item file;
   final double size;
   final bool thumbnail;
-  const FileArt(this.file, {this.size = 38, this.thumbnail = true, super.key});
+  final Color? tint;
+  const FileArt(
+    this.file, {
+    this.tint,
+    this.size = 38,
+    this.thumbnail = true,
+    super.key,
+  });
   @override
   Widget build(BuildContext context) {
     if (file.folder) {
-      return FolderArt(width: size, color: folderColor(file.name));
+      return FolderArt(width: size, color: tint ?? folderColor(file.name));
     }
     final (color, icon) = switch (file.kind) {
       Kind.pdf => (danger, LucideIcons.fileText),

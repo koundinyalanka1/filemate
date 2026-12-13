@@ -132,6 +132,7 @@ extension _Views on _WorkspaceState {
                 item(LucideIcons.chartPie, 'Storage & cleanup', storage),
                 item(LucideIcons.columns2, 'Split view', desk),
                 item(LucideIcons.shield, 'Private vault', privacy),
+                item(LucideIcons.wrench, 'File tools', tools),
                 item(LucideIcons.clipboard, 'Send clipboard', sendText),
                 if (devices != null)
                   item(
@@ -1066,10 +1067,14 @@ extension _Views on _WorkspaceState {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      FileArt(file, size: compact ? 48 : 56),
+                      FileArt(
+                        file,
+                        tint: labelColor(file),
+                        size: compact ? 48 : 56,
+                      ),
                       const SizedBox(height: 12),
                       Text(
-                        file.name,
+                        labelName(file),
                         style: face(13.5, weight: FontWeight.w600),
                         textAlign: TextAlign.center,
                         maxLines: 1,
@@ -1106,14 +1111,14 @@ extension _Views on _WorkspaceState {
         if (b.selected.isNotEmpty)
           selectButton(file)
         else
-          FileArt(file, size: 36),
+          FileArt(file, tint: labelColor(file), size: 36),
         const SizedBox(width: 13),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                file.name,
+                labelName(file),
                 style: face(13.7, weight: FontWeight.w600),
                 overflow: TextOverflow.ellipsis,
               ),

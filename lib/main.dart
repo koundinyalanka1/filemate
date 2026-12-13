@@ -21,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'browser.dart';
+import 'organize.dart';
 import 'preview.dart';
 import 'archives.dart';
 
@@ -51,6 +52,7 @@ part 'actions.dart';
 part 'privacy.dart';
 part 'desk_view.dart';
 part 'forms.dart';
+part 'tools.dart';
 part 'views.dart';
 part 'network.dart';
 part 'sharing.dart';
@@ -89,9 +91,10 @@ class Filemate extends StatelessWidget {
 
   ThemeData theme(Brightness mode) {
     final dark = mode == Brightness.dark;
-    final palette = ColorScheme.fromSeed(seedColor: accent, brightness: mode)
+    final brand = Color(model.preferences.getInt('brand') ?? accent.toARGB32());
+    final palette = ColorScheme.fromSeed(seedColor: brand, brightness: mode)
         .copyWith(
-          primary: dark ? const Color(0xffaaa6ff) : accent,
+          primary: dark ? Color.lerp(brand, Colors.white, .5)! : brand,
           onPrimary: dark ? const Color(0xff242243) : Colors.white,
           surface: dark ? const Color(0xff181a25) : Colors.white,
           onSurface: dark ? const Color(0xfff6f6ff) : const Color(0xff202338),
@@ -108,7 +111,7 @@ class Filemate extends StatelessWidget {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: accent,
+          backgroundColor: brand,
           foregroundColor: Colors.white,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(11),
@@ -328,6 +331,8 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     }
 
     final shortcuts = <ShortcutActivator, VoidCallback>{
+      cmd(LogicalKeyboardKey.keyZ): () => key(() => history(false)),
+      cmd(LogicalKeyboardKey.keyZ, shift: true): () => key(() => history(true)),
       cmd(LogicalKeyboardKey.keyK): startSearch,
       cmd(LogicalKeyboardKey.keyF): startSearch,
       cmd(LogicalKeyboardKey.keyA): () => key(b.selectAll),
@@ -356,6 +361,13 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
       const SingleActivator(LogicalKeyboardKey.arrowRight, alt: true):
           b.forward,
     };
+    for (final (i, action) in [advancedSearch, desk, storage, tools].indexed) {
+      final letter = bindings[i];
+      final trigger = LogicalKeyboardKey.findKeyByKeyId(letter.codeUnitAt(0));
+      if (trigger != null) {
+        shortcuts[cmd(trigger, shift: true)] = () => key(action);
+      }
+    }
     return CallbackShortcuts(
       bindings: shortcuts,
       child: Focus(
