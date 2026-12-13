@@ -470,10 +470,17 @@ extension DiskJobs on Library {
   );
   Future<Batch> restoreItems(List<String> paths) =>
       runBatch(this, paths, (disk, path) => disk.removeFromTrash(path));
-  Future<String> zipItems(String dest, List<String> paths, String filename) =>
-      worker(this, (disk) => disk.compress(dest, paths, filename));
-  Future<String> unzipItem(String path) =>
-      worker(this, (disk) => disk.extract(path));
+  Future<String> zipItems(
+    String dest,
+    List<String> paths,
+    String filename, {
+    String? password,
+  }) => worker(
+    this,
+    (disk) => disk.compress(dest, paths, filename, password: password),
+  );
+  Future<String> unzipItem(String path, {String? password}) =>
+      worker(this, (disk) => disk.extract(path, password: password));
   Future<String> loadText(String path) =>
       worker(this, (disk) => disk.readText(path));
   Future<void> writeText(String path, String original, String content) =>

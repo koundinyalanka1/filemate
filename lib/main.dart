@@ -1,4 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:local_auth/local_auth.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import 'vault.dart';
+
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -14,6 +21,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'browser.dart';
+import 'preview.dart';
+import 'archives.dart';
+
+import 'package:archive/archive_io.dart' show ArchivePasswordException;
+
 import 'design.dart';
 import 'desk.dart';
 import 'servers.dart';
@@ -35,6 +47,7 @@ import 'webdav.dart';
 import 'nearby.dart';
 
 part 'actions.dart';
+part 'privacy.dart';
 part 'desk_view.dart';
 part 'forms.dart';
 part 'views.dart';
@@ -127,6 +140,7 @@ class Filemate extends StatelessWidget {
       theme: theme(Brightness.light),
       darkTheme: theme(Brightness.dark),
       themeMode: model.dark ? ThemeMode.dark : ThemeMode.light,
+      builder: (ctx, child) => _Gate(model.preferences, child!),
       home: Workspace(model),
     ),
   );

@@ -286,7 +286,26 @@ extension _Actions on _WorkspaceState {
     toast(batch.failure ?? 'Restored ${amount(batch.done.length, 'item')}');
   }
 
-  Future<void> archive(List<Item> items) async {
+  Future<void> archive(List<Item> items, {bool encrypted = false}) async {
+    String? password;
+    if (encrypted) {
+      password = await formDialog<String>(
+        context,
+        'Password ZIP',
+        ['Password', 'Confirm password'],
+        (fields) {
+          if (fields[0].length < 10 || fields[1] != fields[0]) {
+            throw const Problem(
+              'Enter at least 10 characters and match both passwords.',
+            );
+          }
+          return fields[0];
+        },
+        secret: {0, 1},
+        hint: 'Encrypt a copy with AES-256. Names remain visible. The originals stay in place.',
+      );
+      if (password == null || !mounted) return;
+    }
     final base = items.length == 1
         ? p.withoutExtension(items.first.name)
         : 'Archive';
@@ -299,7 +318,9 @@ extension _Actions on _WorkspaceState {
     final filename = name.toLowerCase().endsWith('.zip') ? name : '$name.zip';
     final paths = topLevel(items);
     final dest = p.dirname(paths.first);
-    final out = await perform(() => b.fs.zipItems(dest, paths, filename));
+    final out = await perform(
+      () => b.fs.zipItems(dest, paths, filename, password: password),
+    );
     if (out != null && mounted) {
       b.clear();
       toast(
@@ -312,7 +333,22 @@ extension _Actions on _WorkspaceState {
 
   Future<void> extract(Item item) async {
     final path = item.path;
-    final out = await perform(() => b.fs.unzipItem(path));
+    final out = await perform(() async {
+      try {
+        return await b.fs.unzipItem(path);
+      } on ArchivePasswordException {
+        if (!mounted) return null;
+        final password = await formDialog<String>(
+          context,
+          'Unlock ZIP',
+          ['Password'],
+          (fields) => fields.first,
+          secret: {0},
+        );
+        if (password == null) return null;
+        return b.fs.unzipItem(path, password: password);
+      }
+    });
     if (out != null && mounted) {
       go(Place.files, out);
     }
@@ -404,6 +440,13 @@ extension _Actions on _WorkspaceState {
       await edit(item.path);
       return;
     }
+    if (hasPreview(item)) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => Preview(item)),
+      );
+      return;
+    }
     if (item.kind == Kind.image) {
       await showDialog<void>(
         context: context,
@@ -461,7 +504,7 @@ extension _Actions on _WorkspaceState {
       );
       return;
     }
-    if (p.extension(item.path).toLowerCase() == '.zip') {
+    if (canExtract(item.path)) {
       details(item);
       return;
     }
@@ -469,7 +512,7 @@ extension _Actions on _WorkspaceState {
   }
 
   void details(Item it) {
-    final zip = !it.trashed && p.extension(it.name).toLowerCase() == '.zip';
+    final zip = !it.trashed && canExtract(it.name);
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -563,10 +606,8 @@ extension _Actions on _WorkspaceState {
           option('sharefolder', 'Share folder nearby', LucideIcons.radio),
         if (single && !it.folder)
           option('open', 'Open externally', LucideIcons.externalLink),
-        if (single &&
-            p.extension(it.name).toLowerCase() == '.zip' &&
-            !it.folder)
-          option('extract', 'Extract ZIP', LucideIcons.archiveRestore),
+        if (single && canExtract(it.name) && !it.folder)
+          option('extract', 'Extract here', LucideIcons.archiveRestore),
         if (single && !mobile) option('path', 'Copy path', LucideIcons.link),
         if (single && (!b.canWrite || b.home && !it.folder))
           option('locate', 'Show in folder', LucideIcons.folderOpen),
@@ -575,6 +616,9 @@ extension _Actions on _WorkspaceState {
         option('copy', 'Copy', LucideIcons.copy),
         option('cut', 'Cut', LucideIcons.scissors),
         option('zip', 'Compress to ZIP', LucideIcons.fileArchive),
+        if (items.every((it) => !it.folder))
+          option('vault', 'Copy to vault', LucideIcons.shield),
+        option('protect', 'Password ZIP', LucideIcons.lock),
         if (items.every((e) => !e.folder))
           option('share', 'Quick share', LucideIcons.share2),
         if (!mobile && single && !it.folder)
@@ -644,6 +688,10 @@ extension _Actions on _WorkspaceState {
         launch(item);
       case 'info':
         details(item);
+      case 'vault':
+        privacy(items);
+      case 'protect':
+        archive(items, encrypted: true);
       case 'zip':
         archive(items);
       case 'extract':
@@ -752,10 +800,38 @@ class Editor extends StatefulWidget {
 
 class _EditorState extends State<Editor> {
   late final controller = TextEditingController(text: widget.text);
+  final history = UndoHistoryController();
+  Future<void> find() async {
+    final query = await formDialog<String>(
+      context,
+      'Find in file',
+      ['Text'],
+      (fields) => fields.first,
+      button: 'Find next',
+    );
+    if (!mounted || query == null || query.isEmpty) return;
+    final value = controller.text;
+    var index = value.indexOf(
+      query,
+      controller.selection.isValid ? controller.selection.end : 0,
+    );
+    if (index < 0) index = value.indexOf(query);
+    if (index < 0) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('No matches')));
+      return;
+    }
+    controller.selection = TextSelection(
+      baseOffset: index,
+      extentOffset: index + query.length,
+    );
+  }
+
   bool saving = false;
   bool get dirty => controller.text != widget.text;
   @override
   void dispose() {
+    history.dispose();
     controller.dispose();
     super.dispose();
   }
@@ -816,6 +892,9 @@ class _EditorState extends State<Editor> {
           style: face(17, weight: FontWeight.w600),
         ),
         actions: [
+          tool(LucideIcons.search, 'Find', find),
+          tool(LucideIcons.undo2, 'Undo', history.undo),
+          tool(LucideIcons.redo2, 'Redo', history.redo),
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: TextButton(
@@ -830,6 +909,9 @@ class _EditorState extends State<Editor> {
           padding: const EdgeInsets.all(22),
           child: TextField(
             controller: controller,
+            undoController: history,
+            autocorrect: false,
+            enableSuggestions: false,
             expands: true,
             maxLines: null,
             minLines: null,
