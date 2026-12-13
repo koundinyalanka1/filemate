@@ -72,6 +72,7 @@ set_target_properties(${BINARY_NAME}
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
+set(MIMALLOC_USE_STATIC_LIBS OFF CACHE BOOL "Use system mimalloc" FORCE)
 include(flutter/generated_plugins.cmake)
 
 

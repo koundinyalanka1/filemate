@@ -10,7 +10,7 @@ dependencies:
   material_ui: ^1.1.0
   path: ^1.9.1
   qr: ^3.0.2
-  xml: ^6.6.1
+  xml: ^7.0.0
   ffi: ^2.2.0
   crypto: ^3.0.8
   path_provider: ^2.1.5
@@ -18,10 +18,22 @@ dependencies:
   file_selector: ^1.0.4
   url_launcher: ^6.3.2
   open_filex: ^4.7.0
-  share_plus: ^12.0.1
+  share_plus: ^13.0.0
   archive: ^4.7.1
   lucide_icons_flutter: ^3.1.0
   bonsoir: 7.1.6
+  image: ^4.13.1
+  cryptography: ^2.9.0
+  local_auth: ^3.0.3
+  flutter_secure_storage: ^10.3.4
+  dartssh2: ^4.4.0
+  dart_smb2: ^0.5.2
+  basic_utils: ^5.8.2
+  pdfrx: ^3.7.0
+  media_kit: ^1.2.6
+  media_kit_video: ^2.0.1
+  media_kit_libs_video: ^1.0.7
+  mobile_scanner: ^7.5.1
 dev_dependencies:
   flutter_test:
     sdk: flutter

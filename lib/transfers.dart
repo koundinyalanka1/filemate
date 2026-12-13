@@ -7,6 +7,26 @@ class TransferProgress extends ChangeNotifier {
   int done = 0, bytes = 0;
   String name = '';
   bool stopping = false;
+  bool paused = false;
+  Completer<void>? _gate;
+  Future<void> waitForResume() async {
+    await _gate?.future;
+    check();
+  }
+
+  void pause(bool value) {
+    if (stopping || value == paused) return;
+    paused = value;
+    if (value) {
+      _gate = Completer<void>();
+    } else {
+      _gate?.complete();
+      _gate = null;
+    }
+    _stop?.send(value ? 'pause' : 'resume');
+    notifyListeners();
+  }
+
   SendPort? _stop;
   TransferProgress(this.total, this.move);
 
@@ -18,6 +38,7 @@ class TransferProgress extends ChangeNotifier {
   }
 
   void stop() {
+    pause(false);
     stopping = true;
     _stop?.send(true);
     notifyListeners();
@@ -41,6 +62,7 @@ Future<Batch> _paste(
   messages.listen((message) {
     if (message is SendPort) {
       progress?._stop = message;
+      if (progress?.paused == true) message.send('pause');
       if (progress?.stopping == true) message.send(true);
     } else if (message is (int, int, String)) {
       progress?.update(message.$1, message.$2, message.$3);
@@ -80,6 +102,12 @@ class _LocalPaste {
   final result = Batch();
   final active = <File>{};
   bool stopped = false;
+  Completer<void>? gate;
+  Future<void> ready() async {
+    await gate?.future;
+    check();
+  }
+
   int transferred = 0;
   String current = '';
   Directory? stage;
@@ -100,7 +128,16 @@ class _LocalPaste {
 
   Future<Batch> run(List<String> paths) async {
     disk.folder(directory);
-    final control = ReceivePort()..listen((_) => stopped = true);
+    final control = ReceivePort()
+      ..listen((command) {
+        if (command == 'pause') {
+          gate ??= Completer<void>();
+        } else {
+          if (command == true) stopped = true;
+          gate?.complete();
+          gate = null;
+        }
+      });
     updates.send(control.sendPort);
     final timer = Timer.periodic(
       const Duration(milliseconds: 160),
@@ -112,7 +149,7 @@ class _LocalPaste {
         final i = index++;
         final path = paths[i];
         try {
-          check();
+          await ready();
           current = p.basename(path);
           if (i == 0) report();
           result.done[path] = await one(path, i, paths.length == 1 ? 3 : 1);
@@ -160,7 +197,7 @@ class _LocalPaste {
     } else {
       await copyTree(source as Directory, part, width);
     }
-    check();
+    await ready();
     if (move) verifyCopy(path, part);
     disk.folder(directory);
     final dest = uniquePath(target);
@@ -179,14 +216,41 @@ class _LocalPaste {
   }
 
   Future<void> copyFile(File source, String target) async {
-    check();
+    await ready();
     current = p.basename(source.path);
     final file = File(target);
     final size = source.lengthSync();
     active.add(file);
     try {
-      await source.copy(target);
-      if (file.lengthSync() != size) {
+      final modified = source.lastModifiedSync();
+      if (size < 8 * 1024 * 1024) {
+        await source.copy(target);
+      } else {
+        final input = await source.open();
+        try {
+          final output = await file.open(mode: FileMode.writeOnly);
+          try {
+            final buffer = Uint8List(1024 * 1024);
+            var offset = 0;
+            while (offset < size) {
+              await ready();
+              final read = await input.readInto(
+                buffer,
+                0,
+                (size - offset).clamp(0, buffer.length),
+              );
+              if (read == 0) throw const Problem('Source changed during copy.');
+              await output.writeFrom(buffer, 0, read);
+              offset += read;
+            }
+          } finally {
+            await output.close();
+          }
+        } finally {
+          await input.close();
+        }
+      }
+      if (file.lengthSync() != size || source.lastModifiedSync() != modified) {
         throw const Problem('File size changed during copy.');
       }
       transferred += size;

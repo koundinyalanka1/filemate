@@ -163,8 +163,8 @@ class WebDav implements PhoneWriter {
     }
     final results = <Entry>[];
     final prefix = base.pathSegments.where((s) => s.isNotEmpty).toList();
-    for (final row in doc.findAllElements('response', namespace: 'DAV:')) {
-      final href = row.getElement('href', namespace: 'DAV:')?.innerText;
+    for (final row in doc.findAllElements('response', namespaceUri: 'DAV:')) {
+      final href = row.getElement('href', namespaceUri: 'DAV:')?.innerText;
       if (href == null) continue;
       final url = base.resolve(href);
       if (url.scheme != root.scheme ||
@@ -183,26 +183,27 @@ class WebDav implements PhoneWriter {
         continue;
       }
       final props = row
-          .findElements('propstat', namespace: 'DAV:')
+          .findElements('propstat', namespaceUri: 'DAV:')
           .where(
             (e) =>
                 e
-                    .getElement('status', namespace: 'DAV:')
+                    .getElement('status', namespaceUri: 'DAV:')
                     ?.innerText
                     .contains(' 200 ') ==
                 true,
           )
-          .map((e) => e.getElement('prop', namespace: 'DAV:'))
+          .map((e) => e.getElement('prop', namespaceUri: 'DAV:'))
           .nonNulls;
       if (props.isEmpty) {
         throw const Problem('Some network items are inaccessible.');
       }
       XmlElement? prop(String key) => props
-          .map((e) => e.getElement(key, namespace: 'DAV:'))
+          .map((e) => e.getElement(key, namespaceUri: 'DAV:'))
           .nonNulls
           .firstOrNull;
       final folder =
-          prop('resourcetype')?.getElement('collection', namespace: 'DAV:') !=
+          prop('resourcetype')
+              ?.getElement('collection', namespaceUri: 'DAV:') !=
           null;
       final id = _checked(
         folder && !url.path.endsWith('/')

@@ -478,6 +478,10 @@ class TransferCard extends StatelessWidget {
                 ),
               ),
               TextButton(
+                onPressed: job.stopping ? null : () => job.pause(!job.paused),
+                child: Text(job.paused ? 'Resume' : 'Pause'),
+              ),
+              TextButton(
                 onPressed: job.stopping ? null : job.stop,
                 child: const Text('Stop'),
               ),

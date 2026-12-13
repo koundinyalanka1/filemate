@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'browser.dart';
 import 'design.dart';
+import 'desk.dart';
 import 'discovery.dart';
 import 'peer.dart';
 import 'storage_view.dart';
@@ -28,6 +29,7 @@ import 'webdav.dart';
 import 'nearby.dart';
 
 part 'actions.dart';
+part 'desk_view.dart';
 part 'views.dart';
 part 'network.dart';
 part 'sharing.dart';

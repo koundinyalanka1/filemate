@@ -130,6 +130,7 @@ extension _Views on _WorkspaceState {
                     active: b.place == view,
                   ),
                 item(LucideIcons.chartPie, 'Storage & cleanup', storage),
+                item(LucideIcons.columns2, 'Split view', desk),
                 if (devices != null)
                   item(
                     LucideIcons.smartphone,

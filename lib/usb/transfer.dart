@@ -52,7 +52,7 @@ class RemoteTransfer {
     final batch = Batch();
     for (final item in items.toList()) {
       try {
-        progress.check();
+        await progress.waitForResume();
         final result = await operation(item);
         batch.done[key(item)] = result;
         _done++;
@@ -66,6 +66,7 @@ class RemoteTransfer {
   }
 
   Future<void> _pull(Entry item, String target, [int depth = 0]) async {
+    await progress.waitForResume();
     if (depth > 128) throw const Problem('Folder nesting is too deep.');
     tick(item.name);
     if (item.folder) {
@@ -95,6 +96,7 @@ class RemoteTransfer {
     Entry? parent,
     String name,
   ) async {
+    await progress.waitForResume();
     tick(name);
     validateName(name);
     final item = library.entity(path);

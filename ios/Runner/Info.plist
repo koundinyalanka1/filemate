@@ -9,6 +9,10 @@
 		<string>_webdavs._tcp</string>
 		<string>_smb._tcp</string>
 	</array>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Unlock Filemate and your private vault.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan a nearby Filemate pairing code.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Find nearby file servers and connect to devices sharing files on your local network.</string>
 	<key>UIFileSharingEnabled</key>
