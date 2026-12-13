@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -59,6 +60,18 @@ Duplicates Function(void Function(int)) _compare(
 ) =>
     (progress) => findDuplicates(disk, files, progress: progress);
 
+Duplicates Function(void Function(int)) _photos(
+  Library disk,
+  List<Item> files,
+) =>
+    (progress) => similarPhotos(disk, files, progress: progress);
+Future<int?> lowSpace(String path) async {
+  final volume = await _capacity(path);
+  return volume != null && volume.available * 10 < volume.total
+      ? volume.available
+      : null;
+}
+
 class StorageDashboard extends StatefulWidget {
   final Browser model;
   const StorageDashboard(this.model, {super.key});
@@ -72,7 +85,44 @@ class _StorageDashboardState extends State<StorageDashboard> {
   StorageReport? report;
   _Volume? volume;
   _Review? review;
-  Duplicates? duplicates;
+  Duplicates? duplicates, similar;
+  String get _history => 'storage.${disk.root}.$hidden';
+  List<String> get samples =>
+      widget.model.preferences.getStringList(_history) ?? [];
+  void record(StorageReport data) {
+    final date = data.scanned.toIso8601String().substring(0, 10);
+    final all = samples.where((e) => !e.startsWith(date)).toList()
+      ..add('$date ${data.total}');
+    widget.model.preferences.setStringList(
+      _history,
+      all.skip(math.max(0, all.length - 30)).toList(),
+    );
+  }
+
+  Future<void> photos() async {
+    final job = StorageJob<Duplicates>();
+    setState(() {
+      checked = 0;
+      cancel = job.cancel;
+    });
+    try {
+      similar = await job.start(
+        _photos(disk, report!.groups[FileGroup.images]!),
+        update,
+      );
+      if (!mounted || similar == null) return;
+      open(
+        'Similar photos',
+        'Review each pair before moving the right photo to Trash. Similarity is an estimate. Skipped ${similar!.skipped}.',
+        similar!.copies,
+      );
+    } catch (e) {
+      if (mounted) setState(() => message = explain(e));
+    } finally {
+      if (mounted) setState(() => cancel = null);
+    }
+  }
+
   final selected = <Item>{};
   List<Item> visible = [];
   String? message, error;
@@ -116,7 +166,10 @@ class _StorageDashboardState extends State<StorageDashboard> {
     });
     try {
       final result = await job.start(_measure(disk, hidden), update);
-      if (mounted) setState(() => report = result);
+      if (mounted) {
+        if (result != null && !result.partial) record(result);
+        setState(() => report = result);
+      }
     } catch (_) {
       if (mounted) {
         setState(
@@ -189,6 +242,7 @@ class _StorageDashboardState extends State<StorageDashboard> {
   }
 
   bool eligible(Item file) =>
+      file.folder ||
       groupOf(file) != FileGroup.temporary ||
       report!.scanned.difference(file.modified) >= tempAge;
 
@@ -434,6 +488,8 @@ class _StorageDashboardState extends State<StorageDashboard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (message != null) notice(message!),
+          if (space != null && space.available * 10 < space.total)
+            notice('Low space • Less than 10% of the drive is free.'),
           if (data.partial || data.skipped > 0)
             notice(
               'Partial totals. ${data.partial ? 'Reached the scan limit. ' : ''}${data.skipped > 0 ? 'Skipped ${data.skipped} unavailable entries.' : ''}',
@@ -501,6 +557,29 @@ class _StorageDashboardState extends State<StorageDashboard> {
             cleanup(data),
           ],
           const SizedBox(height: 16),
+          if (data.active.isNotEmpty)
+            _FolderMap(
+              disk,
+              data.active.toList(),
+              (name, files) => open(name, 'Review files in this area.', files),
+            ),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: Text(
+              'Usage history',
+              style: face(16, weight: FontWeight.w700),
+            ),
+            subtitle: const Text('Latest scan per day · up to 30 days'),
+            children: [
+              for (final sample in samples.reversed)
+                ListTile(
+                  dense: true,
+                  title: Text(sample.split(' ').first),
+                  trailing: Text(bytes(int.parse(sample.split(' ').last))),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
           Text(
             'Library totals include Trash. ${hidden ? 'Hidden files included.' : 'Hidden files excluded.'} Links are skipped. File sizes may differ from space on disk.',
             style: face(12, color: context.muted),
@@ -642,6 +721,47 @@ class _StorageDashboardState extends State<StorageDashboard> {
             color: coral,
             icon: LucideIcons.trash2,
             tap: () => Navigator.pop(context, true),
+          ),
+          (
+            label: 'Empty folders',
+            detail: '${data.empty.length} folders',
+            icon: LucideIcons.folder,
+            color: ocean,
+            tap: () => open(
+              'Empty folders',
+              'Only folders without any contents, including hidden files.',
+              data.empty,
+              bulk: true,
+            ),
+          ),
+          (
+            label: 'Similar photos',
+            detail: 'Review pairs',
+            icon: LucideIcons.images,
+            color: lavender,
+            tap: photos,
+          ),
+          (
+            label: 'Screenshots',
+            detail: '${data.screenshots.length} · 30+ days',
+            icon: LucideIcons.camera,
+            color: jade,
+            tap: () => open(
+              'Screenshots',
+              'Screenshots last modified at least 30 days ago.',
+              data.screenshots,
+            ),
+          ),
+          (
+            label: 'Downloads',
+            detail: '${data.downloads.length} · 30+ days',
+            icon: LucideIcons.download,
+            color: coral,
+            tap: () => open(
+              'Downloads',
+              'Last modified at least 30 days ago. Check which files you still use.',
+              data.downloads,
+            ),
           ),
         ];
     return Column(
@@ -805,8 +925,38 @@ class _StorageDashboardState extends State<StorageDashboard> {
               : ListView.builder(
                   padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 15),
                   itemCount: visible.length,
-                  itemBuilder: (context, i) =>
-                      entry(visible[i], page.keep?[visible[i].path]),
+                  itemBuilder: (context, i) => page.title != 'Similar photos'
+                      ? entry(visible[i], page.keep?[visible[i].path])
+                      : Column(
+                          children: [
+                            Row(
+                              children: [
+                                for (final item in [
+                                  similar!.keep[visible[i].path]!,
+                                  visible[i],
+                                ])
+                                  Expanded(
+                                    child: Column(
+                                      children: [
+                                        Image.file(
+                                          File(item.path),
+                                          height: 132,
+                                          cacheWidth: 360,
+                                          errorBuilder: (_, _, _) =>
+                                              const Icon(LucideIcons.imageOff),
+                                        ),
+                                        Text(
+                                          item.name,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            entry(visible[i], similar!.keep[visible[i].path]),
+                          ],
+                        ),
                 ),
         ),
         Divider(height: 1, color: context.line),
@@ -930,4 +1080,100 @@ class _StorageRing extends CustomPainter {
   @override
   bool shouldRepaint(_StorageRing old) =>
       report != old.report || empty != old.empty;
+}
+
+typedef _Region = ({String name, List<Item> files, int size});
+
+class _FolderMap extends StatelessWidget {
+  final Library fs;
+  final List<Item> items;
+  final void Function(String, List<Item>) open;
+  const _FolderMap(this.fs, this.items, this.open);
+  @override
+  Widget build(BuildContext context) {
+    final grouped = <String, List<Item>>{};
+    for (final file in items) {
+      if (file.size <= 0) continue;
+      final parts = p.split(p.relative(file.path, from: fs.root));
+      (grouped[parts.length == 1 ? 'Top-level files' : parts.first] ??= []).add(
+        file,
+      );
+    }
+    final list = [
+      for (final entry in grouped.entries)
+        (name: entry.key, files: entry.value, size: fileBytes(entry.value)),
+    ]..sort((a, b) => b.size.compareTo(a.size));
+    if (list.isEmpty) return const SizedBox.shrink();
+    if (list.length > 10) {
+      final rest = list.skip(9).expand((x) => x.files).toList();
+      list.removeRange(9, list.length);
+      list.add((name: 'Other folders', files: rest, size: fileBytes(rest)));
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Folder map', style: face(17, weight: FontWeight.w700)),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 200,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: region(list, 0),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget region(List<_Region> group, int index) {
+    if (group.length == 1) {
+      final area = group.single;
+      return Tooltip(
+        message: '${area.name} · ${bytes(area.size)}',
+        child: Material(
+          color: const [
+            Color(0xff5755cb),
+            Color(0xff167a86),
+            Color(0xff336ac4),
+            Color(0xff9653bc),
+            Color(0xffb64d61),
+          ][index % 5],
+          child: InkWell(
+            onTap: () => open(area.name, area.files),
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '${area.name}\n${bytes(area.size)}',
+                  style: face(16, color: Colors.white, weight: FontWeight.w600),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    final total = group.fold<int>(0, (n, x) => n + x.size);
+    int i = 0, size = 0;
+    do {
+      size += group[i++].size;
+    } while (i < group.length - 1 && size * 2 < total);
+    final scale = (size * 10000 ~/ total).clamp(1, 9999);
+    return LayoutBuilder(
+      builder: (_, box) => Flex(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        direction: box.maxWidth > box.maxHeight
+            ? Axis.horizontal
+            : Axis.vertical,
+        children: [
+          Expanded(flex: scale, child: region(group.take(i).toList(), index)),
+          Expanded(
+            flex: 10000 - scale,
+            child: region(group.skip(i).toList(), index + i),
+          ),
+        ],
+      ),
+    );
+  }
 }

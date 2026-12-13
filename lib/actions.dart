@@ -188,6 +188,7 @@ extension _Actions on _WorkspaceState {
     if (next != null && mounted) {
       stopSearch();
       b.switchTo(next);
+      maintenance();
     }
   }
 
@@ -703,6 +704,32 @@ extension _Actions on _WorkspaceState {
     }
   }
 
+  Future<void> retention() async {
+    final key = 'retention.${b.root}';
+    final days = await pick(context, 'Automatic Trash cleanup', {
+      0: 'Keep until emptied',
+      7: 'After 7 days',
+      30: 'After 30 days',
+      90: 'After 90 days',
+    });
+    if (days == null || !mounted) return;
+    if (days > 0 &&
+        !await confirm(
+          'Enable automatic deletion?',
+          'When you open this library, items trashed more than $days days ago will be permanently deleted. This also applies to existing Trash.',
+          'Enable',
+          destructive: true,
+        )) {
+      return;
+    }
+    await b.preferences.setInt(key, days);
+    if (mounted) {
+      toast(
+        days == 0 ? 'Automatic deletion off' : 'Trash expires after $days days',
+      );
+    }
+  }
+
   void settings() {
     if (scaffold.currentState?.isDrawerOpen ?? false) Navigator.pop(context);
     showDialog<void>(
@@ -729,6 +756,19 @@ extension _Actions on _WorkspaceState {
                     title: const Text('Show hidden files'),
                     value: b.hidden,
                     onChanged: (_) => b.visibility(),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Automatic Trash cleanup'),
+                    subtitle: Text(
+                      (b.preferences.getInt('retention.${b.root}') ?? 0) == 0
+                          ? 'Off'
+                          : 'After ${b.preferences.getInt('retention.${b.root}')} days',
+                    ),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      retention();
+                    },
                   ),
                   const Divider(),
                   const SizedBox(height: 12),
@@ -758,12 +798,13 @@ extension _Actions on _WorkspaceState {
                         Navigator.pop(ctx);
                         stopSearch();
                         b.switchTo(Library(b.initialRoot));
+                        maintenance();
                       },
                       child: const Text('Return to home folder'),
                     ),
                   const SizedBox(height: 12),
                   Text(
-                    'Trash stays inside each library until emptied. Recent files are sorted by modification date.',
+                    'Recent files are sorted by modification date.',
                     style: face(13, color: context.muted),
                   ),
                 ],

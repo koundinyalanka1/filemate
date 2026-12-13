@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
+import 'package:image/image.dart' as image;
 import 'package:path/path.dart' as p;
 
 import 'browser.dart';
@@ -51,7 +52,7 @@ int _bySize(Item a, Item b) {
 class StorageReport {
   final groups = {for (final g in FileGroup.values) g: <Item>[]};
   final sizes = {for (final g in FileGroup.values) g: 0};
-  final List<Item> large = [];
+  final List<Item> large = [], empty = [], downloads = [], screenshots = [];
   final List<Item> stale = [];
   final DateTime scanned;
   int total = 0, count = 0, skipped = 0;
@@ -68,6 +69,17 @@ class StorageReport {
     count++;
     total += file.size;
     if (group == FileGroup.trash) return;
+    if (scanned.difference(file.modified).inDays >= 30) {
+      final parts = p.split(file.path.toLowerCase());
+      if (parts.any((s) => s == 'downloads' || s == 'download')) {
+        downloads.add(file);
+      }
+      if (group == FileGroup.images &&
+          (parts.contains('screenshots') ||
+              RegExp(r'^screen[ _-]?shot').hasMatch(parts.last))) {
+        screenshots.add(file);
+      }
+    }
     if (group == FileGroup.temporary) {
       if (scanned.difference(file.modified) >= tempAge) stale.add(file);
     } else if (file.size >= largeFileSize) {
@@ -127,9 +139,11 @@ StorageReport scanStorage(
     final current = pending.removeLast();
     try {
       disk.check(current.path, trash: current.trash);
+      var empty = true;
       for (final entry in Directory(
         current.path,
       ).listSync(followLinks: false)) {
+        empty = false;
         final name = p.basename(entry.path);
         if (name.toLowerCase() == binName ||
             entry is Link ||
@@ -150,6 +164,16 @@ StorageReport scanStorage(
           }
         }
       }
+      if (empty && !current.trash && current.path != disk.root) {
+        report.empty.add(
+          Item(
+            current.path,
+            Directory(current.path).statSync().modified,
+            0,
+            true,
+          ),
+        );
+      }
     } on FileSystemException {
       report.skipped++;
     } on Problem {
@@ -165,6 +189,13 @@ StorageReport scanStorage(
 void _unchanged(Library disk, Item file) {
   final source = disk.entity(file.path);
   final stat = source.statSync();
+  if (file.folder &&
+      !file.trashed &&
+      source is Directory &&
+      stat.modified == file.modified &&
+      source.listSync(followLinks: false).isEmpty) {
+    return;
+  }
   if (file.folder ||
       file.trashed ||
       source is! File ||
@@ -260,7 +291,8 @@ Future<Batch> cleanFiles(
   for (final file in selected) {
     try {
       _unchanged(fs, file);
-      if (groupOf(file) == FileGroup.temporary &&
+      if (!file.folder &&
+          groupOf(file) == FileGroup.temporary &&
           DateTime.now().difference(file.modified) < tempAge) {
         throw const Problem('Recent temporary file.');
       }
@@ -334,4 +366,100 @@ class StorageJob<T> {
     _events.close();
     _isolate?.kill(priority: Isolate.immediate);
   }
+}
+
+Future<int> expireTrash(Library disk, int days, {DateTime? now}) =>
+    worker(disk, (fs) {
+      if (!{7, 30, 90}.contains(days)) return 0;
+      final cutoff = (now ?? DateTime.now()).subtract(Duration(days: days));
+      var count = 0;
+      for (final item in fs.trashList().items) {
+        if (item.modified.isBefore(cutoff)) {
+          fs.removeFromTrash(item.path, permanently: true);
+          count++;
+        }
+      }
+      return count;
+    });
+
+typedef _Photo = ({Item item, int hash, int r, int g, int b});
+
+/// Difference hash candidates must also be close in average RGB. These are
+/// suggestions for human review, never treated as exact duplicates.
+Duplicates similarPhotos(
+  Library fs,
+  List<Item> files, {
+  void Function(int)? progress,
+}) {
+  final results = Duplicates();
+  final seen = <_Photo>[];
+  var checked = 0;
+  for (final file in files) {
+    if (file.kind != Kind.image) continue;
+    if (++checked % 5 == 0) progress?.call(checked);
+    if (file.size > 24 * 1024 * 1024 || checked > 2500) {
+      results.skipped++;
+      continue;
+    }
+    try {
+      _unchanged(fs, file);
+      final raw = File(file.path).readAsBytesSync();
+      final decoder = image.findDecoderForData(raw);
+      final info = decoder?.startDecode(raw);
+      if (info == null ||
+          info.width * info.height > 20000000 ||
+          info.numFrames != 1) {
+        results.skipped++;
+        continue;
+      }
+      final thumb = image.copyResize(
+        decoder!.decodeFrame(0)!,
+        width: 9,
+        height: 8,
+        interpolation: image.Interpolation.average,
+      );
+      var hash = 0, r = 0, g = 0, b = 0;
+      for (final pixel in thumb) {
+        r += pixel.r.toInt();
+        g += pixel.g.toInt();
+        b += pixel.b.toInt();
+        if (pixel.x < 8) {
+          hash =
+              hash << 1 |
+              (pixel.luminance > thumb.getPixel(pixel.x + 1, pixel.y).luminance
+                  ? 1
+                  : 0);
+        }
+      }
+      final stamp = (
+        item: file,
+        hash: hash,
+        r: r ~/ 72,
+        g: g ~/ 72,
+        b: b ~/ 72,
+      );
+      final match = seen.where((s) {
+        if ((stamp.r - s.r).abs() +
+                (stamp.g - s.g).abs() +
+                (stamp.b - s.b).abs() >
+            40) {
+          return false;
+        }
+        var bits = s.hash ^ hash;
+        for (var i = 0; i < 6 && bits != 0; i++) {
+          bits &= bits - 1;
+        }
+        return bits == 0;
+      }).firstOrNull;
+      if (match == null) {
+        seen.add(stamp);
+      } else {
+        results.copies.add(file);
+        results.keep[file.path] = match.item;
+      }
+    } catch (_) {
+      results.skipped++;
+    }
+  }
+  return results;
 }

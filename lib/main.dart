@@ -37,6 +37,7 @@ import 'cloud.dart';
 import 'discovery.dart';
 import 'peer.dart';
 import 'storage_view.dart';
+import 'storage.dart';
 import 'library.dart';
 import 'usb/adb.dart';
 import 'usb/android_browser.dart';
@@ -207,6 +208,30 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> maintenance() async {
+    final fs = b.fs;
+    try {
+      final days = b.preferences.getInt('retention.${fs.root}') ?? 0;
+      if (days > 0) {
+        final count = await expireTrash(fs, days);
+        if (mounted && b.fs == fs && count > 0) {
+          b.refresh();
+          toast('Removed $count expired items from Trash');
+        }
+      }
+      final free = await lowSpace(fs.root);
+      if (mounted && b.fs == fs && free != null) {
+        toast(
+          'Low space • ${bytes(free)} free',
+          action: 'Review',
+          undo: storage,
+        );
+      }
+    } catch (e) {
+      if (mounted) toast(explain(e));
+    }
+  }
+
   bool searching = false;
   bool get wide => MediaQuery.sizeOf(context).width >= 930;
   bool get phone => MediaQuery.sizeOf(context).width < 630;
@@ -226,7 +251,10 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
       ?..addListener(deviceChanged)
       ..start();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) b.refresh();
+      if (mounted) {
+        b.refresh();
+        maintenance();
+      }
     });
   }
 
