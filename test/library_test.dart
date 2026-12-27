@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:filemate/library.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +19,43 @@ void main() {
     home = fs.root;
   });
   tearDown(() => sandbox.deleteSync(recursive: true));
+
+  test('any name becomes a valid one, and valid names stay as they are', () {
+    for (final name in [
+      'notes.txt',
+      '.env',
+      'a (2).tar.gz',
+      '안녕 🌎',
+      'x' * 255,
+    ]) {
+      expect(safeName(name), name);
+    }
+    // Longer than most disks allow, though a Mac keeps them.
+    final long = '${'తెలుగు ' * 36}.pdf';
+    expect(safeName(long), startsWith('తెలుగు తెలుగు '));
+    expect(safeName(long), endsWith('.pdf'));
+    expect(safeName('con.${'x' * 251}'), startsWith('_con.xxx'));
+    final random = Random(7);
+    const parts = [
+      ...['a', 'B', '.', ' ', '_', ':', '/', r'\', '?', '\n', '\t', '\x7f'],
+      ...['\u0085', '\u00a0', '\u202e', '\u2069', '\u3000', '\ufeff', 'é', 'క'],
+      ...['🌎', 'con', 'COM1', 'nul', '.txt', '.filemate-trash'],
+    ];
+    for (var i = 0; i < 20000; i++) {
+      final length = 1 + random.nextInt(i % 50 == 0 ? 300 : 6);
+      final name = [
+        for (var j = 0; j < length; j++) parts[random.nextInt(parts.length)],
+      ].join();
+      final safe = safeName(name);
+      expect(
+        () => validateName(safe),
+        returnsNormally,
+        reason: '$name → $safe',
+      );
+      expect(safeName(safe), safe);
+      expect(safe, isNot(contains(RegExp('[\\u202a-\\u202e\\u2066-\\u2069]'))));
+    }
+  });
 
   test('creates, reads, edits and renames real files without overwriting', () {
     final file = fs.create(home, 'notes.txt');

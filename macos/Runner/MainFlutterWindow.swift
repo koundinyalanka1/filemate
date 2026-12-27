@@ -1,7 +1,93 @@
 import Cocoa
 import FlutterMacOS
+import Security
+
+/// The sandbox hides every folder the user has not chosen in the system's own
+/// window. A security-scoped bookmark keeps each choice after a restart.
+private enum FolderAccess {
+  private static let key = "access.folders"
+  private static let limit = 20
+  private static var library: String?
+  private static var restored = false
+
+  private static var folders: [[String: Any]] {
+    get { UserDefaults.standard.array(forKey: key) as? [[String: Any]] ?? [] }
+    set { UserDefaults.standard.set(newValue, forKey: key) }
+  }
+
+  /// Reopens remembered folders. Returns the latest one used as the library.
+  static func restore() -> String? {
+    if restored { return library }
+    restored = true
+    folders = folders.map { folder in
+      var stale = false
+      guard let bookmark = folder["bookmark"] as? Data,
+            let url = try? URL(
+              resolvingBookmarkData: bookmark,
+              options: [.withSecurityScope, .withoutUI, .withoutMounting],
+              relativeTo: nil,
+              bookmarkDataIsStale: &stale),
+            url.startAccessingSecurityScopedResource() else { return folder }
+      let main = folder["library"] as? Bool == true
+      if main { library = url.path }
+      // A renamed folder keeps its place, because the latest library wins.
+      return stale ? record(url, library: main) ?? folder : folder
+    }
+    return library
+  }
+
+  private static func record(_ url: URL, library: Bool) -> [String: Any]? {
+    guard let bookmark = try? url.bookmarkData(
+      options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil) else { return nil }
+    return ["path": url.path, "bookmark": bookmark, "library": library]
+  }
+
+  private static func remember(_ url: URL, library: Bool) {
+    let earlier = folders.filter { $0["path"] as? String == url.path }
+    let used = library || earlier.contains { $0["library"] as? Bool == true }
+    guard let folder = record(url, library: used) else { return }
+    folders = (folders.filter { $0["path"] as? String != url.path } + [folder]).suffix(limit)
+  }
+
+  /// Opens the system window. Only a folder chosen there becomes readable.
+  static func request(_ folder: String?, in window: NSWindow, result: @escaping FlutterResult) {
+    // Inside the sandbox NSHomeDirectory() is the app's own container.
+    let home = getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) } ?? "/Users"
+    let panel = NSOpenPanel()
+    panel.canChooseDirectories = true
+    panel.canChooseFiles = false
+    panel.allowsMultipleSelection = false
+    panel.prompt = "Allow"
+    panel.directoryURL = URL(fileURLWithPath: folder ?? home, isDirectory: true)
+    panel.message = folder.map {
+      "Choose Allow to let Filemate open “\(FileManager.default.displayName(atPath: $0))”."
+    } ?? "Choose Allow to show this folder in Filemate. Your home folder includes Desktop, Documents and Downloads."
+    panel.beginSheetModal(for: window) { response in
+      guard response == .OK, let url = panel.url else {
+        result(nil)
+        return
+      }
+      remember(url, library: folder == nil)
+      if folder == nil { library = url.path }
+      result(url.path)
+    }
+  }
+}
 
 class MainFlutterWindow: NSWindow {
+  private static func isAdHocSigned() -> Bool {
+    var code: SecCode?
+    var executable: SecStaticCode?
+    var info: CFDictionary?
+    guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
+          SecCodeCopyStaticCode(code, [], &executable) == errSecSuccess, let executable,
+          SecCodeCopySigningInformation(executable, [], &info) == errSecSuccess,
+          let flags = (info as? [String: Any])?[kSecCodeInfoFlags as String] as? UInt32 else {
+      return false
+    }
+    return SecCodeSignatureFlags(rawValue: flags).contains(.adhoc)
+  }
+
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
@@ -12,6 +98,18 @@ class MainFlutterWindow: NSWindow {
 
     let storage = FlutterMethodChannel(name: "filemate/storage", binaryMessenger: flutterViewController.engine.binaryMessenger)
     storage.setMethodCallHandler { call, result in
+      if call.method == "isAdHocSigned" {
+        result(MainFlutterWindow.isAdHocSigned())
+        return
+      }
+      if call.method == "restoreAccess" {
+        result(FolderAccess.restore())
+        return
+      }
+      if call.method == "requestAccess" {
+        FolderAccess.request(call.arguments as? String, in: self, result: result)
+        return
+      }
       guard call.method == "capacity", let path = call.arguments as? String else {
         result(FlutterMethodNotImplemented)
         return

@@ -147,7 +147,7 @@ StorageReport scanStorage(
         final name = p.basename(entry.path);
         if (name.toLowerCase() == binName ||
             entry is Link ||
-            (!current.trash && !hidden && name.startsWith('.'))) {
+            (!current.trash && !hidden && concealed(entry.path))) {
           continue;
         }
         if (++visited > limit) {

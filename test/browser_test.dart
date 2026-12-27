@@ -166,8 +166,21 @@ void main() {
       await settle();
       expect(find.text('1 selected'), findsOneWidget);
       if (size.width == 1240) {
+        if (Platform.isMacOS) {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            const MethodChannel('filemate/bluetooth'),
+            (call) async {
+              expect(call.method, 'available');
+              return true;
+            },
+          );
+        }
         await tester.tap(find.byTooltip('Quick share'));
         await settle();
+        if (Platform.isMacOS) {
+          expect(find.text('AirDrop and apps'), findsOneWidget);
+          expect(find.text('Bluetooth transfer'), findsOneWidget);
+        }
         expect(find.text('Share by QR code'), findsOneWidget);
         await tester.tap(find.byTooltip('Close'));
         await settle();

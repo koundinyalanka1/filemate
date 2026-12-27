@@ -7,34 +7,29 @@ import 'package:path/path.dart' as p;
 
 enum Kind { folder, image, video, audio, document, pdf, sheet, archive, other }
 
-Kind kindOf(String path) {
-  final ext = p.extension(path).toLowerCase();
-  if ('.jpg .jpeg .png .gif .webp .bmp .avif .heic .tif .tiff'
-      .split(' ')
-      .contains(ext)) {
-    return Kind.image;
-  }
-  if ('.mp4 .m4v .mov .avi .mkv .webm .wmv'.split(' ').contains(ext)) {
-    return Kind.video;
-  }
-  if ('.mp3 .wav .aac .flac .ogg .m4a .aiff'.split(' ').contains(ext)) {
-    return Kind.audio;
-  }
-  if (ext == '.pdf') return Kind.pdf;
-  if ('.csv .xlsx .xls .ods .tsv'.split(' ').contains(ext)) return Kind.sheet;
-  if ('.zip .7z .gz .rar .tar .bz2 .xz'.split(' ').contains(ext)) {
-    return Kind.archive;
-  }
-  if (isText(path) ||
-      '.doc .docx .odt .rtf .ppt .pptx .epub'.split(' ').contains(ext)) {
-    return Kind.document;
-  }
-  return Kind.other;
-}
-
-bool isText(String path) => '.txt .md .csv .tsv .json .xml .log .yaml .yml .html .css .js .ts .dart .py .toml .ini .sh .c .cpp .rs .java .kt .swift .sql .svg .go .rb .tsx .jsx .mjs .vue .gradle .cs .fs .h .hpp .cc .pl .r .php .lua .conf .cfg .bash .zsh .sass .scss .properties .tex .srt .vtt .graphql .ps1 .bat'
+final _text = '.txt .md .csv .tsv .json .xml .log .yaml .yml .html .css .js .ts .dart .py .toml .ini .sh .c .cpp .rs .java .kt .swift .sql .svg .go .rb .tsx .jsx .mjs .vue .gradle .cs .fs .h .hpp .cc .pl .r .php .lua .conf .cfg .bash .zsh .sass .scss .properties .tex .srt .vtt .graphql .ps1 .bat'
     .split(' ')
-    .contains(p.extension(path).toLowerCase());
+    .toSet();
+
+/// Looked up for every file in a library. A later row wins, so .csv is a sheet.
+final _kinds = {
+  for (final name in _text) name: Kind.document,
+  for (final (kind, names) in [
+    (Kind.document, '.doc .docx .odt .rtf .ppt .pptx .epub'),
+    (Kind.image, '.jpg .jpeg .png .gif .webp .bmp .avif .heic .tif .tiff'),
+    (Kind.video, '.mp4 .m4v .mov .avi .mkv .webm .wmv'),
+    (Kind.audio, '.mp3 .wav .aac .flac .ogg .m4a .aiff'),
+    (Kind.pdf, '.pdf'),
+    (Kind.sheet, '.csv .xlsx .xls .ods .tsv'),
+    (Kind.archive, '.zip .7z .gz .rar .tar .bz2 .xz'),
+  ])
+    for (final name in names.split(' ')) name: kind,
+};
+
+Kind kindOf(String path) =>
+    _kinds[p.extension(path).toLowerCase()] ?? Kind.other;
+
+bool isText(String path) => _text.contains(p.extension(path).toLowerCase());
 
 class Item {
   final String path;
@@ -42,17 +37,48 @@ class Item {
   final int size;
   final bool folder;
   final String? original;
-  const Item(this.path, this.modified, this.size, this.folder, {this.original});
-  String get name => p.basename(original ?? path);
+  final String name;
+  Item(this.path, this.modified, this.size, this.folder, {this.original})
+    : name = p.basename(original ?? path);
   Kind get kind => folder ? Kind.folder : kindOf(name);
   bool get trashed => original != null;
 }
 
+typedef Tally = ({int files, int bytes});
+
 class Listing {
   final List<Item> items;
+
+  /// There is more than [items] shows.
   final bool more;
   final int skipped;
-  const Listing(this.items, {this.more = false, this.skipped = 0});
+
+  /// Folders among the [skipped] ones that need the user's permission.
+  final List<String> refused;
+
+  /// Entries read to make this, and whether they were all there are.
+  final int scanned;
+  final bool whole;
+
+  /// For Home, the library's own folders and its files counted by kind.
+  final List<Item> folders;
+  final Map<Kind, Tally> tally;
+
+  final int? _total;
+  const Listing(
+    this.items, {
+    this.more = false,
+    this.skipped = 0,
+    this.refused = const [],
+    this.scanned = 0,
+    this.whole = true,
+    this.folders = const [],
+    this.tally = const {},
+    this._total,
+  });
+
+  /// Every match, whether or not [items] had room for it.
+  int get total => _total ?? items.length;
 }
 
 class Problem implements Exception {
@@ -65,6 +91,29 @@ class Problem implements Exception {
 const binName = '.filemate-trash';
 const maxText = 1024 * 1024;
 
+final _appLibrary = RegExp(r'^/Users/[^/]+/Library$');
+
+/// Finder hides the user's Library folder along with dotfiles.
+bool concealed(String path) =>
+    p.basename(path).startsWith('.') ||
+    Platform.isMacOS && _appLibrary.hasMatch(path);
+
+/// Places on a Mac that hold one app's private data. macOS asks about each of
+/// them, so a scan from above lists them without going inside.
+bool appData(String path) =>
+    Platform.isMacOS &&
+    (_appLibrary.hasMatch(path) ||
+        const {
+          '.photoslibrary',
+          '.musiclibrary',
+          '.tvlibrary',
+        }.contains(p.extension(path).toLowerCase()));
+
+final _reserved = RegExp(
+  r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)',
+  caseSensitive: false,
+);
+
 void validateName(String name) {
   if (name.trim().isEmpty ||
       name == '.' ||
@@ -74,12 +123,35 @@ void validateName(String name) {
       name.trim() != name ||
       utf8.encode(name).length > 255 ||
       RegExp(r'[<>:"/\\|?*\x00-\x1f]').hasMatch(name) ||
-      RegExp(
-        r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)',
-        caseSensitive: false,
-      ).hasMatch(name)) {
+      _reserved.hasMatch(name)) {
     throw const Problem('Choose a valid file name without special characters.');
   }
+}
+
+final _unsafe = RegExp(
+  r'[<>:"/\\|?*\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]|^\s+|[\s.]+$',
+);
+
+/// The closest name to [name] that [validateName] accepts, with `_` for each
+/// part it refuses and for characters that hide or reorder the others.
+String safeName(String name) {
+  var safe = name.replaceAll(_unsafe, '_');
+  if (_reserved.hasMatch(safe) || safe.toLowerCase() == binName) {
+    safe = '_$safe';
+  }
+  if (utf8.encode(safe).length <= 255) return safe;
+  // Keep the extension, and leave room to number names that now match.
+  final ext = p.extension(safe);
+  final end = ext.length > 16 ? '_' : '_$ext';
+  final start = StringBuffer();
+  var size = utf8.encode(end).length;
+  for (final rune in safe.runes) {
+    final character = String.fromCharCode(rune);
+    size += utf8.encode(character).length;
+    if (size > 240) break;
+    start.write(character);
+  }
+  return '$start$end';
 }
 
 String uniquePath(String dest) {
@@ -156,12 +228,48 @@ class Library {
     int limit = 5000,
     bool filesOnly = false,
   }) {
-    folder(location);
     final result = <Item>[];
-    final pending = Queue<String>()..add(location);
+    final refused = <String>[];
     var skipped = 0;
     var scanned = 0;
     final term = query.trim().toLowerCase();
+    walk(
+      location,
+      (item) {
+        if (recursive && ++scanned > limit) return false;
+        if (item != null) result.add(item);
+        return true;
+      },
+      hidden: hidden,
+      recursive: recursive,
+      wants: (name, folder, _) =>
+          !(filesOnly && folder) && name.toLowerCase().contains(term),
+      skip: (folder, denied) {
+        skipped++;
+        if (denied) refused.add(folder);
+      },
+    );
+    return Listing(
+      result,
+      more: scanned > limit,
+      skipped: skipped,
+      refused: refused,
+    );
+  }
+
+  /// Shows [visit] each visible entry, nearest folders first, until it returns
+  /// false. An entry that [wants] turns down by name comes as null, without
+  /// reading its details.
+  void walk(
+    String location,
+    bool Function(Item? item) visit, {
+    required bool Function(String name, bool folder, String parent) wants,
+    required void Function(String folder, bool denied) skip,
+    bool hidden = false,
+    bool recursive = false,
+  }) {
+    folder(location);
+    final pending = Queue<String>()..add(location);
     while (pending.isNotEmpty) {
       final current = pending.removeFirst();
       try {
@@ -169,30 +277,40 @@ class Library {
           final name = p.basename(entry.path);
           if (entry is Link ||
               name.toLowerCase() == binName ||
-              (!hidden && name.startsWith('.'))) {
+              (!hidden && concealed(entry.path))) {
             continue;
-          }
-          if (recursive && ++scanned > limit) {
-            return Listing(result, more: true, skipped: skipped);
           }
           final dir = entry is Directory;
-          if (dir && recursive) pending.add(entry.path);
-          if ((filesOnly && dir) || !name.toLowerCase().contains(term)) {
-            continue;
+          if (dir && recursive && !appData(entry.path)) pending.add(entry.path);
+          if (!wants(name, dir, current)) {
+            if (visit(null)) continue;
+            return;
           }
           final stat = entry.statSync();
-          if (stat.type != FileSystemEntityType.directory &&
-              stat.type != FileSystemEntityType.file) {
-            continue;
+          // A folder can give out names yet refuse everything behind them.
+          if (stat.type == FileSystemEntityType.notFound &&
+              type(p.join(current, '.')) == FileSystemEntityType.notFound) {
+            throw PathAccessException(
+              current,
+              const OSError('Permission denied', 13),
+            );
           }
-          result.add(Item(entry.path, stat.modified, dir ? 0 : stat.size, dir));
+          final shown =
+              stat.type == FileSystemEntityType.directory ||
+              stat.type == FileSystemEntityType.file;
+          if (!visit(
+            shown
+                ? Item(entry.path, stat.modified, dir ? 0 : stat.size, dir)
+                : null,
+          )) {
+            return;
+          }
         }
-      } on FileSystemException {
+      } on FileSystemException catch (e) {
         if (current == location) rethrow;
-        skipped++;
+        skip(current, e is PathAccessException);
       }
     }
-    return Listing(result, skipped: skipped);
   }
 
   String create(String directory, String name, {bool isFolder = false}) {

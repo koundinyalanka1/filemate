@@ -119,6 +119,43 @@ class PeerFiles implements PhoneFiles {
     return jsonDecode(utf8.decode(data.takeBytes()));
   }
 
+  /// Senders list single names. Anything that leads elsewhere is a trick.
+  static bool _isPath(String name) =>
+      name.isEmpty || name == '.' || name == '..' || name.contains('/');
+
+  /// Files are fetched by number, so a name is only a label. Show the one the
+  /// file will be saved under, whatever the sender's system allowed. Those that
+  /// need no change keep their own, even next to one that would now match.
+  static List<Entry> _labelled(List<Entry> entries) {
+    final kept = {
+      for (final entry in entries)
+        if (safeName(entry.name) == entry.name) entry.name.toLowerCase(),
+    };
+    final used = <String>{};
+    final suffixes = <String, int>{};
+    String label(String name) {
+      final safe = safeName(name), key = safe.toLowerCase();
+      var label = safe;
+      while (label != name && kept.contains(label.toLowerCase()) ||
+          !used.add(label.toLowerCase())) {
+        final n = suffixes.update(key, (i) => i + 1, ifAbsent: () => 2);
+        label = '${p.withoutExtension(safe)} ($n)${p.extension(safe)}';
+      }
+      return label;
+    }
+
+    return [
+      for (final (:id, :name, :folder, :size, :modified) in entries)
+        (
+          id: id,
+          name: label(name),
+          folder: folder,
+          size: size,
+          modified: modified,
+        ),
+    ];
+  }
+
   @override
   Future<List<Device>> discover() async => [device];
 
@@ -134,8 +171,6 @@ class PeerFiles implements PhoneFiles {
     );
     if (data is! List || data.length > 10000) throw _invalid;
     final entries = <Entry>[];
-    final used = <String>{};
-    final suffixes = <String, int>{};
     final prefix = parent?.id ?? '';
     final folders = <String>{};
     for (final (index, value) in data.indexed) {
@@ -144,8 +179,7 @@ class PeerFiles implements PhoneFiles {
       if (dirs is! List || dirs.length > 128) throw _invalid;
       var keyPath = '';
       for (final part in dirs) {
-        if (part is! String) throw _invalid;
-        validateName(part);
+        if (part is! String || _isPath(part)) throw _invalid;
         final next = '$keyPath/$part';
         if (keyPath == prefix && folders.add(next)) {
           entries.add((
@@ -163,29 +197,22 @@ class PeerFiles implements PhoneFiles {
           size = value['size'],
           modified = value['modified'];
       if (name is! String ||
+          _isPath(name) ||
           size is! int ||
           size < 0 ||
           modified is! int ||
-          modified.abs() > 8640000000000 ||
-          RegExp(r'[\u202a-\u202e\u2066-\u2069]').hasMatch(name)) {
+          modified.abs() > 8640000000000) {
         throw _invalid;
-      }
-      validateName(name);
-      var display = name;
-      final key = name.toLowerCase();
-      while (!used.add(display.toLowerCase())) {
-        final n = suffixes.update(key, (i) => i + 1, ifAbsent: () => 2);
-        display = '${p.withoutExtension(name)} ($n)${p.extension(name)}';
       }
       entries.add((
         id: index.toString(),
-        name: display,
+        name: name,
         folder: false,
         size: size,
         modified: modified,
       ));
     }
-    return entries;
+    return _labelled(entries);
   }
 
   @override

@@ -8,9 +8,9 @@ Filemate is a local file manager for Android, iOS, Linux, macOS and Windows. It 
 
 ## Get started
 
-Choose **New → Import files** to bring in files from the system picker, or create a folder or text file. On desktop, **Open folder** switches the library to a directory you choose. Use the menu in the top left to reach settings and storage on smaller screens.
+Choose **New → Import files** to bring in files from the system picker, or create a folder or text file. Android, iOS and macOS hide your files from new apps, so Filemate asks for access on first launch. On iOS and desktop, **Open folder** switches the library to a directory you choose. Use the menu in the top left to reach settings and storage on smaller screens.
 
-- **Find** files by typing part of a name. Search starts in the current folder or view. Home searches the entire library. Choose **Scan more** to extend a large search.
+- **Find** files by typing part of a name. Search starts in the current folder or view. Home searches the entire library. Results appear while Filemate is still looking. Choose **Show more** at the end of a list that is longer than 10,000 items.
 - **Organize** files in a list or grid. Sort by name, date, type or size. Star important items to keep them together.
 - **Select** with a long press, Ctrl-click, Command-click or the three-dot menu. Choose **Copy** or **Cut**, navigate to a destination and choose **Paste here**. New copies receive a numbered suffix if the name is taken.
 - **Open** pictures, PDFs, music and videos in Filemate. DOCX, PPTX, XLSX and OpenDocument files have a text preview. Edit UTF-8 text and code up to 1 MiB with Find, Undo and Redo. Filemate checks for changes on disk before saving. Use **Open externally** for other formats or full-fidelity layout.
@@ -116,6 +116,8 @@ These earlier screenshots use simulated services in a narrow desktop window. Cur
 
 Use **Send clipboard** to share text with one recipient after confirmation. **Share folder nearby** gives one paired recipient read-only access to the visible files under the selected folder. Keep the sender open. **Stop sharing** or closing the window ends active downloads, and the share expires after ten minutes.
 
+Some systems allow file names that others refuse. The receiver lists and saves those files with `_` in place of the refused parts, so `a:b.txt` becomes `a_b.txt`. Names that are too long are shortened.
+
 **If a device is missing**, check that both devices are on the same local network, allow local network access and enable file sharing on the host. Discovery uses Bonjour (mDNS/DNS-SD) for Filemate, WebDAV and SMB on private or link-local IPv4 addresses. Linux requires Avahi for discovery. Guest Wi-Fi, client isolation, VPNs and firewalls can block discovery or direct connections. Hosts that do not advertise a supported service will not appear. Try a QR link, a mounted drive or a manual WebDAV address.
 
 ### Servers and cloud storage
@@ -134,7 +136,7 @@ Browse folders, download individual files or use the clipboard in both direction
 
 Desktop Filemate monitors the local Android Platform Tools server. On Windows and Linux, start that server and authorize the computer on the phone. macOS also supports MTP without enabling debugging. For Wi-Fi, use Android’s **Wireless debugging** and pair and connect with Platform Tools first. An authorized wireless connection appears under ADB with a Wi-Fi label.
 
-To back up photos, open a destination folder, connect the authorized phone over USB, then choose **File tools → Android camera backup** and select its serial. On macOS choose a destination inside Filemate’s home library. On each connection while Filemate is running, the app copies new photos and videos under DCIM. Existing names are skipped. It does not remove files from the phone. Return to the same menu to disable backup.
+To back up photos, open a destination folder, connect the authorized phone over USB, then choose **File tools → Android camera backup** and select its serial. On each connection while Filemate is running, the app copies new photos and videos under DCIM. Existing names are skipped. It does not remove files from the phone. Return to the same menu to disable backup.
 
 ### Android USB on macOS
 
@@ -163,12 +165,16 @@ A charging-only cable or USB mode may leave the phone invisible to macOS. If sto
 
 | Platform | Where files live |
 | --- | --- |
-| Android | Starts in app storage. **Switch storage** requests access to shared device storage. Android still restricts protected paths. Import and share work without granting broad storage access. |
-| iOS | Uses Filemate’s Documents directory, available in Apple Files under **On My iPhone** or **On My iPad**. Use the picker to import and the share sheet to export. Other apps’ private directories are inaccessible. |
+| Android | Asks for **All files access** and then opens shared device storage. Until you allow it, Filemate shows its own app storage. **Switch storage** moves between them. Android keeps `Android/data` and `Android/obb` private to other apps. Import and share work without granting broad storage access. |
+| iOS | Asks you to choose a folder on the device or in iCloud Drive and reopens it on later launches. Until then it uses Filemate’s Documents directory, available in Apple Files under **On My iPhone** or **On My iPad**. Use the picker to import and the share sheet to export. Other apps’ private directories are inaccessible. |
 | Linux and Windows | Starts in the current user’s home folder. **Open folder** selects another folder or drive. |
-| macOS | Starts in the sandboxed Documents directory. **Open folder** grants access to a selected directory for the session. |
+| macOS | Asks for a folder, starting with your home folder, and reopens it on later launches. macOS may also ask about Desktop, Documents and Downloads. Until you allow a folder, Filemate shows its sandboxed Documents directory. Scans stay out of your Library folder and Photos, Music and TV libraries. Open one to look inside. |
 
-**Recent** shows modification times. Home counts and category sizes reflect its current index, which starts at 5,000 entries. Use **Scan more** or open **Storage & cleanup** for a deeper scan. Enable **Show hidden files** in Settings to include dotfiles. Refresh after external changes. Filesystem permissions still apply.
+To go back to Filemate’s own folder on iOS or macOS, choose **Settings → Use Filemate’s own folder**.
+
+**If a folder is locked**, choose **Allow access** beside it. Opening a locked file asks too. Filemate shows the system’s own prompt where there is one. On Windows, File Explorer asks. On macOS and Linux, Filemate can switch your read permission back on for items you own. On Linux, an administrator can approve read access to another account’s item. This needs `pkexec` and `setfacl`. These changes stay on the item after you close Filemate.
+
+**Recent** shows modification times. Home counts and category sizes cover every file Filemate can read in the open library. In a large library they keep growing until the bar at the top stops. Enable **Show hidden files** in Settings to include dotfiles and, on macOS, your Library folder. Refresh after external changes. Filesystem permissions still apply.
 
 ZIP extraction rejects links, unsafe paths, more than 10,000 entries and declared output over 2 GiB.
 
@@ -208,13 +214,26 @@ flutter run
 | --- | --- | --- |
 | Linux | `flutter build linux --release` | Clang, CMake, Ninja, pkg-config, GTK 3, libsecret, libmpv and mimalloc development packages. Install libarchive for 7z and RAR extraction. |
 | Windows | `flutter build windows --release` | Windows with Visual Studio and Desktop development with C++ |
-| macOS | `flutter build macos --release` | macOS with Xcode and network access for the first USB library build |
+| macOS | `flutter build macos --release` | Xcode, CocoaPods for the video plugins and network access for the first build |
 | Android | `flutter build apk --debug` | Android SDK 36 and JDK 21 |
 | iOS Simulator | `flutter build ios --simulator --debug --no-codesign` | macOS with Xcode and an installed simulator runtime |
 
 [GitHub Actions](https://github.com/koundinyalanka1/filemate/actions/workflows/build.yml) checks all five targets when app code changes. Open a run to download its successful builds for seven days. Keep the desktop binaries, libraries and data files together. On Linux, extract the inner tarball and run `./bundle/filemate`.
 
 These are development builds. The Android APK uses debug signing. The iOS artifact runs in Simulator. Device installation and store distribution require your own signing configuration. Review Android’s All files access requirements before Google Play submission.
+
+### Run on a Mac
+
+After `flutter pub get --enforce-lockfile`, run `flutter run -d macos` for development. To launch the release build, run these commands from the project root.
+
+```sh
+flutter build macos --release --no-pub
+open build/macos/Build/Products/Release/Filemate.app
+```
+
+You can drag `Filemate.app` into Applications. On first launch, choose **Continue**, then **Allow** to browse your home folder.
+
+Local builds use ad hoc signing and the Mac’s login keychain. For a team-signed build, open `macos/Runner.xcworkspace`, select a signing team for Runner and enable **Keychain Sharing** for the [data protection keychain](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains). Switching between these builds changes the nearby sharing identity. Keep your vault password so you can set up biometric unlock again.
 
 ## Source guide
 
@@ -223,6 +242,7 @@ These are development builds. The Android APK uses debug signing. The iOS artifa
 - [Transfer queue](lib/desk.dart) and [folder comparisons](lib/sync.dart) work across local and remote folders.
 - [File servers](lib/servers.dart) and [cloud providers](lib/cloud.dart) implement network storage.
 - [Browser state](lib/browser.dart) handles navigation, indexing, sorting and background jobs.
+- [Access requests](lib/access.dart) reopen allowed folders and unlock refused items on each platform.
 - [Storage analysis](lib/storage.dart) measures files and verifies cleanup selections for the [storage dashboard](lib/storage_view.dart).
 - [Discovery](lib/discovery.dart) listens for local file services. The [sender](lib/nearby.dart) and [receiver](lib/peer.dart) handle temporary shares.
 - [Views](lib/views.dart), [actions](lib/actions.dart) and [design](lib/design.dart) implement the responsive interface.

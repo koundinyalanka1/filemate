@@ -118,8 +118,12 @@ extension _Tools on _WorkspaceState {
     bool redo = false,
   }) async {
     if (plan.isEmpty) return;
-    final inverse = await perform(() => renameAll(b.fs, plan));
-    if (!mounted || inverse == null) return;
+    final inverse = await perform(() => renameAll(b.fs, plan), refresh: false);
+    if (!mounted) return;
+    if (inverse == null) {
+      b.refresh();
+      return;
+    }
     if (undo) b.undoNames.removeLast();
     if (redo) b.redoNames.removeLast();
     if (!undo && !redo) b.redoNames.clear();
@@ -128,7 +132,7 @@ extension _Tools on _WorkspaceState {
     if (stack.length > 40) stack.removeAt(0);
     b.rewriteBatch({for (final step in plan.entries) step.key: step.value.to});
     b.clear();
-    b.refresh();
+    b.refresh(plan.values.map((step) => step.to));
     toast(
       'Renamed ${amount(inverse.length, 'item')}',
       action: undo ? 'Redo' : 'Undo',

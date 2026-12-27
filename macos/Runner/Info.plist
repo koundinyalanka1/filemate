@@ -9,6 +9,16 @@
 		<string>_webdavs._tcp</string>
 		<string>_smb._tcp</string>
 	</array>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Show and organize the files on your Desktop.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Show and organize the files in your Documents folder.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Show and organize the files in your Downloads folder.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Show and organize the files on connected drives.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Show and organize the files on connected network drives.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan a nearby Filemate pairing code.</string>
 	<key>NSLocalNetworkUsageDescription</key>

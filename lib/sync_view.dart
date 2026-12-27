@@ -153,12 +153,6 @@ extension _Camera on _WorkspaceState {
       return;
     }
     final dest = b.destination;
-    if (Platform.isMacOS && b.root != b.initialRoot) {
-      toast(
-        'Choose a folder inside Filemate’s home library so it remains accessible on reconnect.',
-      );
-      return;
-    }
     if (!await confirm(
       'Back up camera files?',
       'On each USB connection while Filemate is running, copy new pictures and videos from DCIM to $dest. Existing names will be skipped.',

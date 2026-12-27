@@ -25,31 +25,7 @@ extension _Actions on _WorkspaceState {
     String body,
     String action, {
     bool destructive = false,
-  }) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(title, style: face(20, weight: FontWeight.bold)),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 380),
-            child: Text(body),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              style: destructive
-                  ? FilledButton.styleFrom(backgroundColor: danger)
-                  : null,
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(action),
-            ),
-          ],
-        ),
-      ) ??
-      false;
+  }) => ask(context, title, body, action, destructive: destructive);
 
   Future<String?> askName(
     String title,
@@ -162,31 +138,27 @@ extension _Actions on _WorkspaceState {
   }
 
   Future<void> switchFolder() async {
+    if (Platform.isIOS || Platform.isMacOS) return allow(another: true);
+    if (Platform.isAndroid) {
+      return b.root == b.initialRoot ? allow() : openOwnFolder();
+    }
     if (scaffold.currentState?.isDrawerOpen ?? false) Navigator.pop(context);
-    if (Platform.isIOS) return;
-    if (Platform.isAndroid && b.root == b.initialRoot) {
-      final allow = await confirm(
-        'Browse device storage?',
-        'Android requires All files access to manage shared folders. You can keep using Filemate’s private files and the system picker without granting this access.',
-        'Continue',
-      );
-      if (!allow || !mounted) return;
-    }
     final next = await perform(() async {
-      final path = Platform.isAndroid
-          ? (b.root == b.initialRoot
-                ? await const MethodChannel('filemate/storage')
-                      .invokeMethod<String>('sharedStorage')
-                : b.initialRoot)
-          : await getDirectoryPath(confirmButtonText: 'Open folder');
-      if (path == null) return null;
-      return Library(path);
+      final path = await getDirectoryPath(confirmButtonText: 'Open folder');
+      return path == null ? null : Library(path);
     }, refresh: false);
-    if (next != null && mounted) {
-      stopSearch();
-      b.switchTo(next);
-      maintenance();
-    }
+    if (next != null && mounted) show(next);
+  }
+
+  Future<void> openOwnFolder() async {
+    if (scaffold.currentState?.isDrawerOpen ?? false) Navigator.pop(context);
+    show(Library(b.initialRoot));
+  }
+
+  void show(Library next) {
+    stopSearch();
+    b.switchTo(next);
+    maintenance();
   }
 
   void copy(bool cut) {
@@ -278,8 +250,10 @@ extension _Actions on _WorkspaceState {
   Future<void> restore(List<Item> items) =>
       restorePaths(items.map((e) => e.path).toList());
   Future<void> restorePaths(List<String> paths) async {
-    final batch = await perform(() => b.fs.restoreItems(paths));
-    if (batch == null || !mounted) return;
+    final batch = await perform(() => b.fs.restoreItems(paths), refresh: false);
+    if (!mounted) return;
+    b.refresh([...?batch?.done.values.nonNulls]);
+    if (batch == null) return;
     b.clear();
     toast(batch.failure ?? 'Restored ${amount(batch.done.length, 'item')}');
   }
@@ -425,7 +399,13 @@ extension _Actions on _WorkspaceState {
       return;
     }
     try {
-      b.fs.entity(item.path);
+      final entity = b.fs.entity(item.path);
+      // Windows also refuses files that another app is using.
+      if (entity is File && !Platform.isWindows) {
+        entity.openSync().closeSync();
+      }
+    } on PathAccessException {
+      if (await _unlock(context, item.path) != true || !mounted) return;
     } catch (e) {
       toast(explain(e));
       return;
@@ -787,29 +767,30 @@ extension _Actions on _WorkspaceState {
                   ),
                   const SizedBox(height: 5),
                   SelectableText(b.root, style: face(12, color: context.muted)),
-                  if (!Platform.isIOS)
+                  TextButton(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      switchFolder();
+                    },
+                    child: Text(
+                      Platform.isAndroid
+                          ? (b.root == b.initialRoot
+                                ? 'Browse device storage'
+                                : 'Use private storage')
+                          : 'Open another folder',
+                    ),
+                  ),
+                  if (b.root != b.initialRoot && !Platform.isAndroid)
                     TextButton(
                       onPressed: () {
                         Navigator.pop(ctx);
-                        switchFolder();
+                        openOwnFolder();
                       },
                       child: Text(
-                        Platform.isAndroid
-                            ? (b.root == b.initialRoot
-                                  ? 'Browse device storage'
-                                  : 'Use private storage')
-                            : 'Open another folder',
+                        widget.askAccess
+                            ? 'Use Filemate’s own folder'
+                            : 'Return to home folder',
                       ),
-                    ),
-                  if (b.root != b.initialRoot && !mobile)
-                    TextButton(
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        stopSearch();
-                        b.switchTo(Library(b.initialRoot));
-                        maintenance();
-                      },
-                      child: const Text('Return to home folder'),
                     ),
                   const SizedBox(height: 12),
                   Text(

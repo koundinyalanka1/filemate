@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:local_auth/local_auth.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'secure_storage.dart';
 import 'vault.dart';
 
 import 'dart:io';
@@ -20,6 +20,7 @@ import 'package:qr/qr.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'access.dart';
 import 'browser.dart';
 import 'organize.dart';
 import 'sync.dart';
@@ -49,6 +50,7 @@ import 'usb/transfer.dart';
 import 'webdav.dart';
 import 'nearby.dart';
 
+part 'access_view.dart';
 part 'actions.dart';
 part 'privacy.dart';
 part 'desk_view.dart';
@@ -71,11 +73,11 @@ Future<void> main() async {
       ? await getApplicationDocumentsDirectory()
       : Directory(home);
   await dir.create(recursive: true);
-  final disk = Library(dir.path);
+  final own = Library(dir.path);
   if (private && !(prefs.getBool('initialized') ?? false)) {
     for (final name in ['Documents', 'Downloads', 'Music', 'Pictures']) {
       try {
-        disk.create(disk.root, name, isFolder: true);
+        own.create(own.root, name, isFolder: true);
       } on Problem {
         continue;
       } on FileSystemException {
@@ -84,13 +86,28 @@ Future<void> main() async {
     }
     await prefs.setBool('initialized', true);
   }
-  runApp(Filemate(Browser(disk, prefs), desktopAndroid: !mobile));
+  final allowed = private ? await allowedLibrary(prefs) : null;
+  runApp(
+    Filemate(
+      Browser(allowed ?? own, prefs, own: own.root),
+      desktopAndroid: !mobile,
+      askAccess: private,
+    ),
+  );
 }
 
 class Filemate extends StatelessWidget {
   final Browser model;
   final bool desktopAndroid;
-  const Filemate(this.model, {super.key, this.desktopAndroid = false});
+
+  /// The system hides the user's files until they allow access.
+  final bool askAccess;
+  const Filemate(
+    this.model, {
+    super.key,
+    this.desktopAndroid = false,
+    this.askAccess = false,
+  });
 
   ThemeData theme(Brightness mode) {
     final dark = mode == Brightness.dark;
@@ -148,7 +165,11 @@ class Filemate extends StatelessWidget {
       darkTheme: theme(Brightness.dark),
       themeMode: model.dark ? ThemeMode.dark : ThemeMode.light,
       builder: (ctx, child) => _Gate(model.preferences, child!),
-      home: Workspace(model, desktopAndroid: desktopAndroid),
+      home: Workspace(
+        model,
+        desktopAndroid: desktopAndroid,
+        askAccess: askAccess,
+      ),
     ),
   );
 }
@@ -157,10 +178,12 @@ class Workspace extends StatefulWidget {
   final Browser model;
   final DeviceHub? usb;
   final bool desktopAndroid;
+  final bool askAccess;
   const Workspace(
     this.model, {
     this.usb,
     this.desktopAndroid = false,
+    this.askAccess = false,
     super.key,
   });
   @override
@@ -177,7 +200,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   TransferProgress? transferring;
   late final devices =
       widget.usb ??
-      (Platform.isMacOS || widget.desktopAndroid
+      (widget.desktopAndroid
           ? DeviceHub(
               Mtp(),
               const Adb(wireless: true, stable: true),
@@ -276,6 +299,11 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
       if (mounted) {
         b.refresh();
         maintenance();
+        // Ask once on opening. Afterwards Home keeps a button for it.
+        if (ownFolder && b.preferences.getBool('access.asked') != true) {
+          b.preferences.setBool('access.asked', true);
+          allow(introduce: true);
+        }
       }
     });
   }
@@ -284,7 +312,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       devices?.refresh();
-      if (!b.busy && !showingPhone) b.refresh();
+      if (!b.busy && !showingPhone) b.wake();
     }
   }
 
@@ -424,7 +452,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                               child: Stack(
                                 children: [
                                   Positioned.fill(child: contents()),
-                                  if (b.loading)
+                                  if (b.reading)
                                     const LinearProgressIndicator(minHeight: 2),
                                 ],
                               ),

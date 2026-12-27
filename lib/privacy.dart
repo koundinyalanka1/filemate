@@ -1,7 +1,6 @@
 part of 'main.dart';
 
 const _vaultKey = 'filemate.vault.v1';
-const _secure = FlutterSecureStorage();
 Future<Vault> _vault() async => Vault(
   Directory(
     p.join((await getApplicationSupportDirectory()).path, '.filemate-vault'),
@@ -14,7 +13,8 @@ Future<bool> _auth() => LocalAuthentication().authenticate(
 );
 Future<VaultSession> _biometric(Vault vault) async {
   if (!await _auth()) throw const Problem('Authentication cancelled.');
-  final key = await _secure.read(key: _vaultKey);
+  final secure = await openSecureStorage();
+  final key = await secure.read(key: _vaultKey);
   if (key == null) throw const Problem('Use your password to unlock.');
   return vault.withKey(base64Decode(key));
 }
@@ -99,13 +99,14 @@ extension _Privacy on _WorkspaceState {
     }
     if (mode == 3) {
       await perform(() async {
+        final secure = await openSecureStorage();
         if (bio) {
-          await _secure.delete(key: _vaultKey);
+          await secure.delete(key: _vaultKey);
         } else {
           if (!await _auth()) return;
           final value = base64Encode(session.wrappingKey);
-          await _secure.write(key: _vaultKey, value: value);
-          if (await _secure.read(key: _vaultKey) != value) {
+          await secure.write(key: _vaultKey, value: value);
+          if (await secure.read(key: _vaultKey) != value) {
             throw const Problem('Secure storage unavailable.');
           }
         }

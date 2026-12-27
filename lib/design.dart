@@ -41,8 +41,10 @@ TextStyle face(
   height: 1.3,
 );
 
+String digits(int count) =>
+    '$count'.replaceAll(RegExp(r'\B(?=(\d{3})+$)'), ',');
 String amount(int count, [String noun = 'file']) =>
-    '$count $noun${count == 1 ? '' : 's'}';
+    '${digits(count)} $noun${count == 1 ? '' : 's'}';
 String bytes(int n) {
   var number = n.toDouble();
   var i = 0;
@@ -221,14 +223,14 @@ class _FolderPainter extends CustomPainter {
 
 class CategoryCard extends StatelessWidget {
   final Place place;
-  final List<Item> files;
+  final Tally files;
   final VoidCallback open;
   const CategoryCard(this.place, this.files, this.open, {super.key});
   @override
   Widget build(BuildContext context) {
     final i = categories.indexOf(place);
     final color = colors[i];
-    final size = bytes(files.fold<int>(0, (n, f) => n + f.size));
+    final size = bytes(files.bytes);
     final bg = Color.alphaBlend(
       color.withValues(alpha: context.night ? .16 : .095),
       context.page,
@@ -267,7 +269,7 @@ class CategoryCard extends StatelessWidget {
                       FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
-                          compact ? size : '${amount(files.length)} · $size',
+                          compact ? size : '${amount(files.files)} · $size',
                           style: face(12.5, color: fg),
                         ),
                       ),

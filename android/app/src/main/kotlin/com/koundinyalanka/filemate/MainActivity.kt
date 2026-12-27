@@ -1,6 +1,7 @@
 package com.koundinyalanka.filemate
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import androidx.core.content.FileProvider
 import java.io.File
@@ -18,6 +19,7 @@ class BluetoothFileProvider : FileProvider()
 
 class MainActivity : FlutterFragmentActivity() {
     private var pending: MethodChannel.Result? = null
+    private var refusedBefore = false
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
@@ -65,20 +67,14 @@ class MainActivity : FlutterFragmentActivity() {
                             }.getOrNull()
                         })
                     }
-                    call.method != "sharedStorage" -> result.notImplemented()
+                    call.method == "restoreAccess" -> result.success(if (hasAccess()) sharedRoot() else null)
+                    call.method != "requestAccess" -> result.notImplemented()
                     pending != null -> result.error("busy", "Request already open", null)
                     hasAccess() -> result.success(sharedRoot())
                     else -> {
                         pending = result
                         try {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                    Uri.parse("package:$packageName"))
-                                startActivityForResult(intent, 731)
-                            } else {
-                                requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE,
-                                    Manifest.permission.WRITE_EXTERNAL_STORAGE), 731)
-                            }
+                            askAccess()
                         } catch (e: Exception) {
                             pending = null
                             result.error("storage", "Unable to open storage settings", null)
@@ -96,6 +92,23 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun sharedRoot() = Environment.getExternalStorageDirectory().absolutePath
 
+    private fun askAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                startActivityForResult(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, ownPage()), 731)
+            } catch (e: ActivityNotFoundException) {
+                // Some devices only have the list of all apps.
+                startActivityForResult(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), 731)
+            }
+        } else {
+            refusedBefore = shouldShowRequestPermissionRationale(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE), 731)
+        }
+    }
+
+    private fun ownPage() = Uri.parse("package:$packageName")
+
     private fun finishRequest() {
         pending?.success(if (hasAccess()) sharedRoot() else null)
         pending = null
@@ -108,6 +121,16 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
-        if (code == 731) finishRequest()
+        if (code != 731) return
+        // After repeated refusals Android answers without showing a prompt.
+        // The app's page in Settings is then the only place to allow it.
+        val blocked = results.isNotEmpty() && !hasAccess() && !refusedBefore &&
+            !shouldShowRequestPermissionRationale(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        if (!blocked) return finishRequest()
+        try {
+            startActivityForResult(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ownPage()), 731)
+        } catch (e: ActivityNotFoundException) {
+            finishRequest()
+        }
     }
 }

@@ -94,6 +94,36 @@ Future<T?> formDialog<T>(
   return result;
 }
 
+Future<bool> ask(
+  BuildContext context,
+  String title,
+  String body,
+  String action, {
+  String dismiss = 'Cancel',
+  bool destructive = false,
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title, style: face(20, weight: FontWeight.bold)),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: Text(body),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(dismiss)),
+          FilledButton(
+            style: destructive
+                ? FilledButton.styleFrom(backgroundColor: danger)
+                : null,
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
 Future<T?> pick<T extends Object>(
   BuildContext context,
   String title,

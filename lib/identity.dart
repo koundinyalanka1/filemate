@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'library.dart';
 import 'nearby.dart';
+import 'secure_storage.dart';
 
 class Identity {
   final String key, cert;
@@ -27,9 +28,10 @@ class Identity {
   }
 
   static Future<Identity> load() async {
-    const store = FlutterSecureStorage();
+    final FlutterSecureStorage store;
     const id = 'filemate.sender.v2';
     try {
+      store = await openSecureStorage();
       final raw = await store.read(key: id);
       if (raw != null) {
         final stored = jsonDecode(raw);

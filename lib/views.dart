@@ -169,16 +169,8 @@ extension _Views on _WorkspaceState {
   }
 
   Widget locationCard() {
-    final label = mobile && b.root == b.initialRoot
-        ? 'On this device'
-        : p.basename(b.root);
-    final chunks = [
-      for (final place in categories)
-        b.indexed
-            .where((it) => place.accepts(it.kind))
-            .fold<int>(0, (n, it) => n + it.size),
-    ];
-    final total = b.bytes;
+    final chunks = [for (final place in categories) b.count(place).bytes];
+    final (files: files, bytes: total) = b.count();
     chunks.add(total - chunks.fold(0, (a, x) => a + x));
     return Container(
       decoration: BoxDecoration(
@@ -202,7 +194,7 @@ extension _Views on _WorkspaceState {
                 child: Tooltip(
                   message: b.root,
                   child: Text(
-                    label,
+                    libraryName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: face(14, weight: FontWeight.w600),
@@ -235,35 +227,29 @@ extension _Views on _WorkspaceState {
           ),
           const SizedBox(height: 10),
           Text(
-            '${bytes(total)} in ${amount(b.indexed.length)} indexed',
+            '${bytes(total)} in ${amount(files)}${b.index.whole ? '' : ' so far'}',
             style: face(12, color: context.muted),
           ),
-          if (!Platform.isIOS) ...[
-            const SizedBox(height: 16),
-            Tap(
-              switchFolder,
-              Row(
-                children: [
-                  Icon(
-                    LucideIcons.folderOpen,
-                    size: 15,
-                    color: context.primary,
-                  ),
-                  const SizedBox(width: 7),
-                  Flexible(
-                    child: Text(
-                      Platform.isAndroid ? 'Switch storage' : 'Open folder',
-                      style: face(
-                        12.5,
-                        color: context.primary,
-                        weight: FontWeight.w600,
-                      ),
+          const SizedBox(height: 16),
+          Tap(
+            switchFolder,
+            Row(
+              children: [
+                Icon(LucideIcons.folderOpen, size: 15, color: context.primary),
+                const SizedBox(width: 7),
+                Flexible(
+                  child: Text(
+                    Platform.isAndroid ? 'Switch storage' : 'Open folder',
+                    style: face(
+                      12.5,
+                      color: context.primary,
+                      weight: FontWeight.w600,
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
+          ),
         ],
       ),
     );
@@ -555,11 +541,7 @@ extension _Views on _WorkspaceState {
             SizedBox(
               width: (c.maxWidth - gap * (cols - 1)) / cols,
               height: phone ? 84 : 100,
-              child: CategoryCard(
-                view,
-                b.indexed.where((it) => view.accepts(it.kind)).toList(),
-                () => go(view),
-              ),
+              child: CategoryCard(view, b.count(view), () => go(view)),
             ),
         ],
       );
@@ -662,7 +644,7 @@ extension _Views on _WorkspaceState {
       children: [
         Expanded(
           child: Text(
-            amount(b.items.length, 'item'),
+            '${amount(b.listing.total, 'item')}${b.partial ? ' so far' : ''}',
             style: face(13, color: context.muted),
           ),
         ),
@@ -811,6 +793,12 @@ extension _Views on _WorkspaceState {
 
   Widget contents() {
     final displayGrid = b.grid && !b.home;
+    final closed = b.listing.refused.where(closedToApps).length;
+    final refused = [
+      for (final folder in b.listing.refused)
+        if (!closedToApps(folder)) folder,
+    ];
+    final unavailable = b.listing.skipped - b.listing.refused.length;
     final scroll = CustomScrollView(
       key: ValueKey((b.current, b.query)),
       physics: const AlwaysScrollableScrollPhysics(),
@@ -822,6 +810,7 @@ extension _Views on _WorkspaceState {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 heading(),
+                if (b.home && ownFolder) accessCard(),
                 if (b.home) ...[
                   categoriesRow(),
                   if (b.folders.isNotEmpty) ...[
@@ -836,7 +825,9 @@ extension _Views on _WorkspaceState {
                     !displayGrid &&
                     !smallBody)
                   tableHeader(),
-                if (!b.loading && (b.error != null || b.items.isEmpty))
+                if (!b.loading &&
+                    !b.partial &&
+                    (b.error != null || b.items.isEmpty))
                   emptyState(),
               ],
             ),
@@ -867,19 +858,32 @@ extension _Views on _WorkspaceState {
           sliver: SliverToBoxAdapter(
             child: Column(
               children: [
-                if (b.listing.more)
-                  TextButton(
-                    onPressed: () {
-                      b.limit *= 2;
-                      b.refresh();
-                    },
-                    child: Text('Scanned ${b.limit} items · Scan more'),
-                  ),
-                if (b.listing.skipped > 0)
+                if (b.partial)
                   Text(
-                    '${amount(b.listing.skipped, 'location')} unavailable',
+                    'Still looking · ${amount(b.listing.scanned, 'item')} checked',
                     style: face(12, color: context.muted),
+                  )
+                else if (b.listing.more)
+                  TextButton(
+                    onPressed: b.more,
+                    child: Text(
+                      'Showing ${digits(b.items.length)} of ${digits(b.listing.total)} · Show more',
+                    ),
                   ),
+                if (refused.isNotEmpty)
+                  TextButton(
+                    onPressed: () => unlockOne(refused),
+                    child: Text(
+                      '${amount(refused.length, 'locked folder')} · Allow access',
+                    ),
+                  ),
+                for (final note in [
+                  if (closed > 0)
+                    'Android keeps ${amount(closed, 'folder')} private to other apps',
+                  if (unavailable > 0)
+                    '${amount(unavailable, 'location')} unavailable',
+                ])
+                  Text(note, style: face(12, color: context.muted)),
               ],
             ),
           ),
@@ -916,13 +920,17 @@ extension _Views on _WorkspaceState {
 
   Widget emptyState() {
     final emptyHome = b.home && b.error == null;
+    final denied = b.denied;
+    final closed = denied != null && closedToApps(denied);
     return Container(
       alignment: Alignment.center,
       padding: const EdgeInsets.symmetric(vertical: 44, horizontal: 12),
       child: Column(
         children: [
           Icon(
-            b.error != null
+            denied != null
+                ? LucideIcons.folderLock
+                : b.error != null
                 ? LucideIcons.circleAlert
                 : b.query.isNotEmpty
                 ? LucideIcons.search
@@ -936,16 +944,20 @@ extension _Views on _WorkspaceState {
           ),
           const SizedBox(height: 16),
           Text(
-            b.error ??
-                (b.query.isNotEmpty
-                    ? 'No matching files'
-                    : b.inBin
-                    ? 'Trash is empty'
-                    : b.place == Place.starred
-                    ? 'Star files and folders to find them here'
-                    : emptyHome
-                    ? 'No recent files'
-                    : 'No items here yet'),
+            denied != null
+                ? closed
+                      ? 'Android lets no other app open this folder'
+                      : 'Filemate isn’t allowed to open this folder'
+                : b.error ??
+                      (b.query.isNotEmpty
+                          ? 'No matching files'
+                          : b.inBin
+                          ? 'Trash is empty'
+                          : b.place == Place.starred
+                          ? 'Star files and folders to find them here'
+                          : emptyHome
+                          ? 'No recent files'
+                          : 'No items here yet'),
             textAlign: TextAlign.center,
             style: face(15, color: context.muted),
           ),
@@ -954,6 +966,14 @@ extension _Views on _WorkspaceState {
               onPressed: importFiles,
               icon: const Icon(LucideIcons.fileUp, size: 16),
               label: const Text('Import files'),
+            ),
+          if (denied != null && !closed)
+            Padding(
+              padding: const EdgeInsets.only(top: 18, bottom: 6),
+              child: FilledButton(
+                onPressed: () => unlock(denied),
+                child: const Text('Allow access'),
+              ),
             ),
           if (b.error != null)
             TextButton(onPressed: b.refresh, child: const Text('Try again')),

@@ -546,8 +546,25 @@ class _PaneFilesState extends State<_PaneFiles> {
           child: FutureBuilder<List<Entry>>(
             future: result,
             builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return Center(child: Text(explain(snapshot.error!)));
+              if (snapshot.error case final error?) {
+                return Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(explain(error)),
+                      if (error is PathAccessException && here.disk != null)
+                        TextButton(
+                          onPressed: () async {
+                            if (await _unlock(context, here.path) == true &&
+                                mounted) {
+                              setState(() => result = here.list(widget.hidden));
+                            }
+                          },
+                          child: const Text('Allow access'),
+                        ),
+                    ],
+                  ),
+                );
               }
               if (!snapshot.hasData) {
                 return const Center(child: CircularProgressIndicator());

@@ -12,8 +12,9 @@ class Labels {
   final String root;
   final SharedPreferences prefs;
   final values = <String, ({String tags, int color})>{};
-  String get key => 'labels.${Platform.isIOS ? 'documents' : root}';
-  Labels(this.root, this.prefs) {
+  final String key;
+  Labels(this.root, this.prefs, {String? name})
+    : key = 'labels.${name ?? root}' {
     for (final row in prefs.getStringList(key) ?? <String>[]) {
       final data = jsonDecode(row);
       values[p.join(root, data[0] as String)] = (
